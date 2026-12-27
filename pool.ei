@@ -73,8 +73,14 @@ pub type Options = {
     limits: http.Limits,
     decode: Option[compression.Limits],
     h2: bool,
-    h2_options: h2.Options
+    h2_options: h2.Options,
+    /// Makes the TLS of `https://` connections in place of http/secure (`with_connector`).
+    connector: Option[Dialer]
 }
+
+/// The client side of TLS for a server: its name (as in the URL, an IPv6 address without brackets) and the ALPN
+/// protocols to offer, the best first.
+pub type Dialer = fn(List[u8], List[List[u8]]) -> transport.Connector
 
 /// 30 s per call, 10 redirects (no downgrade), 8 idle connections per host for 90 s, responses up to 16 MiB
 /// (decoded to 64 MiB), HTTP/2 offered over https, no cookie jar, no base URL, no default headers.
@@ -83,7 +89,7 @@ pub fn options() -> Options {
     lim.max_body = 16777216
     let mut ho = h2.options()
     ho.idle = time.seconds(90)
-    Options(None, List.new(), time.seconds(30), 10, false, 8, time.seconds(90), lim, Some(compression.limits()), true, ho)
+    Options(None, List.new(), time.seconds(30), 10, false, 8, time.seconds(90), lim, Some(compression.limits()), true, ho, None)
 }
 
 /// An idle HTTP/1.1 connection. While `armed` the pool is its only holder, and `own` closes it when the pool goes (a
@@ -283,6 +289,14 @@ impl Call {
 impl Client {
     /// The trust (`secure.client_roots_pem(..)`, `client_system()`) for `https://`. Without it an https URL is an Err.
     fn with_tls(self, tls: secure.ClientTls) -> Client { Client(self.opt, Some(tls), self.jar, self.pool) }
+
+    /// Another TLS than http/secure for `https://`: `make` gives the connector for a server, which then decides
+    /// whom to trust; `with_tls` has no effect. For a program that brings a TLS library of its own.
+    fn with_connector(self, make: Dialer) -> Client {
+        let mut o = self.opt.copy()
+        o.connector = Some(make)
+        Client(o, self.tls, self.jar, self.pool)
+    }
 
     /// A base URL (`http://host:port/prefix/`): a call with a relative URL is resolved against it as RFC 3986 says (so
     /// `users/7` goes below the prefix, which should end in `/`, and `/users/7` replaces it). A base that is not an absolute http(s) URL makes every call an Err.
@@ -836,12 +850,17 @@ impl Client {
     /// Opens a connection to `t` and records what it speaks.
     fn dial(self, t: Target, key: List[u8], dl: time.Deadline) -> Result[Lease, String] uses net, io, clock, threads {
         let mut cn = if t.secure {
-            let tls = match self.tls {
-                Some(x) => x
-                None => { return Err(String.from("an https URL needs a trust configuration: Client.with_tls(..) or pool.system()")) }
-            }
             let protos = if self.opt.h2 { List["h2".bytes(), "http/1.1".bytes()] } else { List["http/1.1".bytes()] }
-            client.connect_bytes(t.host.copy(), t.port, self.opt.limits, Some(tls.connector_alpn(t.host.copy(), protos)), dl)?
+            let greet = match self.opt.connector {
+                Some(make) => make(t.host.copy(), protos)
+                None => {
+                    match self.tls {
+                        Some(tls) => tls.connector_alpn(t.host.copy(), protos)
+                        None => { return Err(String.from("an https URL needs a trust configuration: Client.with_tls(..) or pool.system()")) }
+                    }
+                }
+            }
+            client.connect_bytes(t.host.copy(), t.port, self.opt.limits, Some(greet), dl)?
         } else {
             client.connect_bytes(t.host.copy(), t.port, self.opt.limits, None, dl)?
         }

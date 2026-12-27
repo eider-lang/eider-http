@@ -3,6 +3,10 @@
 eider-http's versions (semver). Before 1.0 the MAJOR.MINOR is the Eider toolchain's it goes
 with (`eider` in eider.toml), the PATCH its own.
 
+## 0.10.4
+
+- **`pool.Client.with_connector`: `https://` with a TLS library of the program's own** in place of `http/secure`, for servers that speak only TLS 1.2 for example (docs/pool.md). Without it nothing changes. `pool.Options` has a new field, `connector`; make options with `pool.options()`.
+
 ## 0.10.3
 
 - **A handler can learn that its client has left before there is an answer.** With `Config.watch`, `server.wait_or_gone(request, parker, deadline)` waits for what the handler waits for and for the end of the connection at once (HTTP/1.1; an HTTP/2 request is not watched). Without it such a handler went on, and kept the server from stopping. `server.Config` has a new field, `watch`; make configurations with `server.config()`.

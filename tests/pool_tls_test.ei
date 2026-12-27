@@ -19,6 +19,7 @@ import http.h2
 import http.pool
 import http.secure
 import http.cookiejar
+import http.transport
 
 fn lit(s: str) -> List[u8] { sys.lit(s) }
 
@@ -301,8 +302,35 @@ fn refusals() uses io, net, clock, threads, fs {
     show(c2.get(s(g, "/hello")).map_err(|e: String| -> String { String.from("failed") }))
 }
 
+// The TLS of the program itself: here http/secure's again, asked for by hand.
+fn own_tls() uses io, net, clock, threads, fs {
+    print("-- with_connector: the program's own TLS gets the name and the protocols, and decides whom to trust")
+    let a = start_tls(true, false)
+    let good = trust("tests/pki/root.pem")
+    let make = |name: List[u8], protocols: List[List[u8]]| -> transport.Connector {
+        print(sys.to_string(name))
+        for p in protocols { print(sys.to_string(p)) }
+        good.connector_alpn(name, protocols)
+    }
+    let c = pool.new().with_connector(make)
+    show(c.get(s(a, "/hello")))
+    print(c.get(s(a, "/hello")).unwrap().version)
+    print(c.stats().opened)
+    let c2 = pool.new().with_connector(make).with_h2(false)
+    print(c2.get(s(a, "/hello")).unwrap().version)
+    c.close()
+    c2.close()
+    print("-- it takes the place of with_tls, and its failure is the call's")
+    let bad = pool.new().with_tls(good).with_connector(|name: List[u8], protocols: List[List[u8]]| -> transport.Connector {
+        |fd: i32, dl: time.Deadline| -> Result[transport.Secure, String] { Err(String.from("own: refused")) }
+    })
+    show(bad.get(s(a, "/hello")))
+    let z = stop(a)
+}
+
 fn main() uses io, net, clock, threads, fs {
     h2_part()
     h1_part()
     refusals()
+    own_tls()
 }

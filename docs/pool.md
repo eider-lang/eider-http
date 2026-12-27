@@ -41,6 +41,8 @@ does not parse, a refused or endless redirect.
 - Trust: `pool.system()` reads the CA bundle of the operating system (needs `fs`); `with_tls(secure.client_roots_pem(..))` trusts
   exactly your roots; without either, an https URL is an `Err`. The certificate and the host name are verified (`http/secure`).
   Plain `http://` is HTTP/1.1 only: there is no h2c prior knowledge.
+- Another TLS: `with_connector(make)` uses the TLS of the program in place of `http/secure`. `make(name, protocols)` gives the
+  `transport.Connector` for a server, which verifies the certificate itself and says which of the protocols was agreed on.
 - `send` reads a response whole, up to `limits.max_body` (16 MiB); see "Streaming responses". Not here: proxies, a limit on the total number
   of connections per host (a burst of N calls opens N connections), `Retry-After`, a DNS cache (a name is resolved per new
   connection).

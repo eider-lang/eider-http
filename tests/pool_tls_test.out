@@ -58,3 +58,15 @@ error: redirect from https to http refused (with_allow_downgrade(true) follows i
 -- a server that is gone
 200 hello
 error: failed
+-- with_connector: the program's own TLS gets the name and the protocols, and decides whom to trust
+127.0.0.1
+h2
+http/1.1
+200 hello
+20
+1
+127.0.0.1
+http/1.1
+11
+-- it takes the place of with_tls, and its failure is the call's
+error: own: refused
