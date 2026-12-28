@@ -3,6 +3,10 @@
 eider-http's versions (semver). Before 1.0 the MAJOR.MINOR is the Eider toolchain's it goes
 with (`eider` in eider.toml), the PATCH its own.
 
+## 0.11.0
+
+For Eider 0.11: the version and the `eider` series move to 0.11 with the toolchain; no source changes.
+
 ## 0.10.4
 
 - **`pool.Client.with_connector`: `https://` with a TLS library of the program's own** in place of `http/secure`, for servers that speak only TLS 1.2 for example (docs/pool.md). Without it nothing changes. `pool.Options` has a new field, `connector`; make options with `pool.options()`.
