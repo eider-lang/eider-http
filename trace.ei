@@ -22,7 +22,7 @@
 //! Ids: random from the OS by default (`tracer`), counter-based and reproducible for tests
 //! (`seeded`).
 //!
-//! Superseded by eider-tracing (https://github.com/klxdev/eider-tracing, eider-lang #215), where
+//! Superseded by eider-tracing (https://github.com/eider-lang/eider-tracing, eider-lang #215), where
 //! tracing now lives: spans with attributes, events and children, samplers, `tracestate`
 //! parsing, OTLP and JSON-lines exporters, and `tracing.httpmw`, which does what `wrap` and
 //! `inject` do here and puts the same `trace_id`, `span_id`, `traceparent` and `tracestate` in

@@ -1,6 +1,6 @@
 # eider-http
 
-HTTP/1.1 for [Eider](https://github.com/klxdev/eider-lang): a strict incremental parser, a
+HTTP/1.1 for [Eider](https://github.com/eider-lang/eider-lang): a strict incremental parser, a
 server with deadlines, back-pressure and graceful shutdown, a blocking client, a router,
 middleware (request ids, access logs, compression, errors as problem+json, traps as 500s, rate limiting, forwarded client addresses, body limits and timeouts per
 route, CORS, bearer and Basic authentication), Prometheus metrics, and the profiler's
@@ -41,7 +41,7 @@ fn main() uses io, net, clock, threads {
 | `http/sse` | server-sent events |
 | `http/ws` | WebSockets (RFC 6455) with limits, a codec and a client; permessage-deflate and WebSocket over HTTP/2 (RFC 8441) (docs/ws-extensions.md) |
 | `http/h2`, `http/hpack`, `http/h2frame` | HTTP/2 (RFC 9113) and HPACK (RFC 7541): server and client over any connected duplex, streaming both ways, trailers, flow control, h2c and ALPN `h2`; for gRPC |
-| `http/trace` | W3C traceparent propagation and a span per request (superseded by [eider-tracing](https://github.com/klxdev/eider-tracing)'s `tracing.httpmw`; kept for compatibility) |
+| `http/trace` | W3C traceparent propagation and a span per request (superseded by [eider-tracing](https://github.com/eider-lang/eider-tracing)'s `tracing.httpmw`; kept for compatibility) |
 | `http/problem` | `ApiError`, written as RFC 9457 problem+json |
 | `http/profiling` | profiler labels per route, `/debug/profile`, `/debug/heap` |
 | `http/transport` | the bytes under a connection, plain or TLS (the server, the client and `ws` use only it; it imports no TLS) |
@@ -66,11 +66,11 @@ fn main() uses io, net, clock, threads {
 [docs/services.md](docs/services.md) is the design: the concurrency model, every limit and
 default, the security posture, TLS (in the process or behind a proxy), the tests and the
 known gaps. JSON-RPC 2.0 over this package is
-[eider-rpc](https://github.com/klxdev/eider-rpc); OpenAPI 3.1 services are
-[eider-openapi](https://github.com/klxdev/eider-openapi). eider-lang's site has the
+[eider-rpc](https://github.com/eider-lang/eider-rpc); OpenAPI 3.1 services are
+[eider-openapi](https://github.com/eider-lang/eider-openapi). eider-lang's site has the
 step-by-step guide ("Building services").
 
-Compression is [eider-compression](https://github.com/klxdev/eider-compression) (a git
+Compression is [eider-compression](https://github.com/eider-lang/eider-compression) (a git
 dependency, granted `io` and `clock` in this package's eider.toml). `compress.responses(compress.options(), h)`
 compresses allow-listed responses (text, JSON, XML, JavaScript, SVG; at least 1 KiB) when the client
 accepts gzip or deflate, `compress.requests(compression.limit_output(1048576), h)` decodes
@@ -134,7 +134,7 @@ sh scripts/test.sh      # build, then run tests/*.ei against their .out files (a
 EIDER_TOOLCHAIN=../eider-lang sh scripts/test.sh   # the same, against an eider-lang checkout
 ```
 
-The scripts use the toolchain [`eider`](https://github.com/klxdev/eider-lang/blob/main/docs/site/tooling/eider.md)
+The scripts use the toolchain [`eider`](https://github.com/eider-lang/eider-lang/blob/main/docs/site/tooling/eider.md)
 picks: `$EIDER_TOOLCHAIN` (an installed toolchain's directory, or an eider-lang checkout for
 unreleased work), else the installed release for `eider.toml`'s `eider = "0.1"` (what
 `eider toolchain show` prints here). Install `eider` and the latest toolchain with

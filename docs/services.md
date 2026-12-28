@@ -4,8 +4,8 @@ What a networked Eider service is built from: HTTP/1.1 in this package (eider-ht
 sockets, deadlines, tokens and thread pool (eider-lang's docs/runtime.md), and eider-json,
 with middleware (request ids, access logs, metrics, CORS, authentication, limits and
 timeouts per route) here too. JSON-RPC 2.0 on top of it is
-[eider-rpc](https://github.com/klxdev/eider-rpc) (its docs/jsonrpc.md), OpenAPI 3.1
-services [eider-openapi](https://github.com/klxdev/eider-openapi) (its docs/openapi.md).
+[eider-rpc](https://github.com/eider-lang/eider-rpc) (its docs/jsonrpc.md), OpenAPI 3.1
+services [eider-openapi](https://github.com/eider-lang/eider-openapi) (its docs/openapi.md).
 This was the first piece of Eider's services layer (eider-lang's docs/design/roadmap.md,
 P0.12 and the first milestone of P1.1); the decisions are C40 to C51 and C80 onwards in
 eider-lang's docs/decisions.md, which also records the move into this repository (U19).
@@ -464,7 +464,7 @@ name the failed checks and never their error text.
 
 ## TLS (`http/secure`, `http/transport`)
 
-https for the server, the client and WebSockets, TLS 1.3 by [eider-tls](https://github.com/klxdev/eider-tls)
+https for the server, the client and WebSockets, TLS 1.3 by [eider-tls](https://github.com/eider-lang/eider-tls)
 over the toolchain's `crypto` package (AWS-LC). Written for eider-lang#223 / #29.
 
 ### Shape
@@ -601,7 +601,7 @@ sink if the trace is sampled: `trace.log_sink(logger)` writes it as a `logging` 
 span on a request this service sends, so the trace continues downstream. The access record
 (`middleware.access_fields`) carries `trace_id`, which ties a log line to its span.
 
-`http/trace` is superseded by [eider-tracing](https://github.com/klxdev/eider-tracing) (eider-lang
+`http/trace` is superseded by [eider-tracing](https://github.com/eider-lang/eider-tracing) (eider-lang
 #215): spans with attributes, events and children, samplers, exporters (OTLP, JSON lines), and
 `tracing.httpmw`, a server layer and client calls that do what `trace.wrap` and `inject` do. It
 puts the same `trace_id`, `span_id`, `traceparent` and `tracestate` in the request's context, so
