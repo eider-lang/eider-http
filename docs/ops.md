@@ -4,7 +4,7 @@ Two things a service meets once it runs behind something else: a layer-4 load ba
 address behind its own (HAProxy's PROXY protocol), and a socket that is a file (the Docker Engine API, a sidecar, a
 proxy on the same host). Both are plain additions: the server and the client are the ones in
 `docs/services.md`, off unless asked for. (OpenAPI generation, also in issue 21, lives in
-`klxdev/eider-openapi`, not here.)
+`eider-lang/eider-openapi`, not here.)
 
 ## PROXY protocol: `http/proxyproto`
 
