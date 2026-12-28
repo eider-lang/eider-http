@@ -557,7 +557,7 @@ reason, and the service should not be reachable by clients except through them.
 
 ### Security notes
 
-- eider-tls has had no outside audit (its README: "Not done"); secrets live in ordinary lists and are not zeroed; no resumption, no 0-RTT
+- eider-tls has had no outside audit (its docs/reference.md, "Not done"); secrets live in ordinary lists and are not zeroed; no resumption, no 0-RTT
   (a reconnect is a full handshake: the CPU cost of a handshake is the case for `max_handshakes`), no OCSP or CRL, no certificate
   transparency, no name constraints.
 - The server sends no `Strict-Transport-Security`; add it in a middleware if you want it.
