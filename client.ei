@@ -29,7 +29,7 @@ import core.sys
 import std.bytes
 import std.fd
 import std.net
-import std.stream
+import std.ioerror
 import std.time
 import http
 import http.parse
@@ -46,18 +46,23 @@ import compression
 pub type Conn = { fd: i32, addr: net.Addr, host: List[u8], lim: http.Limits, parser: parse.Parser, open: bool, name: List[u8], port: i32, decode: Option[compression.Limits], connector: Option[transport.Connector], sec: Option[transport.Secure] }
 
 /// Connects to `a` before `dl` (non-blocking connect, then a wait for it).
-pub fn connect(a: net.Addr, dl: time.Deadline) -> Result[Conn, String] uses net, io, clock {
+pub fn connect(a: net.Addr, dl: time.Deadline) -> Result[Conn, ioerror.Error] uses net, io, clock {
     connect_with(a, http.limits(), dl)
 }
 
 /// `connect`, with limits on the responses it will read.
-pub fn connect_with(a: net.Addr, lim: http.Limits, dl: time.Deadline) -> Result[Conn, String] uses net, io, clock {
+pub fn connect_with(a: net.Addr, lim: http.Limits, dl: time.Deadline) -> Result[Conn, ioerror.Error] uses net, io, clock {
     let s = dial(a, dl)?
     Ok(Conn(s, a, net.text(a), lim, parse.responses(lim), true, List.new(), 0, None, None, None))
 }
 
+// why a send stopped short
+fn unsent(dl: time.Deadline) -> ioerror.Error uses clock {
+    ioerror.new(if dl.expired() { ioerror.TimedOut } else { ioerror.BrokenPipe }, "send: deadline exceeded or connection closed")
+}
+
 /// The TLS session on the new socket `s` when the connection is https; on failure the socket is closed.
-fn start_tls(s: i32, cn: Option[transport.Connector], dl: time.Deadline) -> Result[Option[transport.Secure], String] uses net, io, clock {
+fn start_tls(s: i32, cn: Option[transport.Connector], dl: time.Deadline) -> Result[Option[transport.Secure], ioerror.Error] uses net, io, clock {
     match cn {
         None => Ok(None)
         Some(f) => {
@@ -72,7 +77,7 @@ fn start_tls(s: i32, cn: Option[transport.Connector], dl: time.Deadline) -> Resu
     }
 }
 
-fn dial(a: net.Addr, dl: time.Deadline) -> Result[i32, String] uses net, io, clock {
+fn dial(a: net.Addr, dl: time.Deadline) -> Result[i32, ioerror.Error] uses net, io, clock {
     let s = net.socket(a.family, net.STREAM, true)?
     match finish_connect(s, a, dl) {
         Ok(b) => {}
@@ -85,9 +90,9 @@ fn dial(a: net.Addr, dl: time.Deadline) -> Result[i32, String] uses net, io, clo
     Ok(s)
 }
 
-fn finish_connect(s: i32, a: net.Addr, dl: time.Deadline) -> Result[bool, String] uses net, io, clock {
+fn finish_connect(s: i32, a: net.Addr, dl: time.Deadline) -> Result[bool, ioerror.Error] uses net, io, clock {
     if net.connect(s, a)? { return Ok(true) }
-    if !fd.wait_ready(s, fd.READY_WRITE, dl)? { return Err(String.from("connect: deadline exceeded")) }
+    if !fd.wait_ready(s, fd.READY_WRITE, dl)? { return Err(ioerror.new(ioerror.TimedOut, "connect: deadline exceeded")) }
     net.connect_result(s)
 }
 
@@ -107,7 +112,7 @@ impl Conn {
     /// Sends `req`; a body in `req.stream` is read and sent a piece at a time, `idle` (when given)
     /// being the time each piece has instead of `dl`. True: the server began to answer before it had the
     /// whole body, so the rest was not sent and the connection can't be used after the response.
-    fn send_request(inout self, req: http.Request, decode: bool, dl: time.Deadline, idle: Option[time.Duration]) -> Result[bool, String] uses net, io, clock {
+    fn send_request(inout self, req: http.Request, decode: bool, dl: time.Deadline, idle: Option[time.Duration]) -> Result[bool, ioerror.Error] uses net, io, clock {
         if !self.open {
             if self.name.len() > 0 {
                 // made from a name: ask again, the address may have changed
@@ -127,11 +132,11 @@ impl Conn {
         }
         match req.stream {
             Some(body) => {
-                let size = http.stream_size(sent)?
-                let wire = http.write_request_head(sent, self.host, req.keep_alive, size)?
+                let size = http.stream_size(sent).map_err(ioerror.invalid_input)?
+                let wire = http.write_request_head(sent, self.host, req.keep_alive, size).map_err(ioerror.invalid_input)?
                 if !self.transport().send_by(wire, dl) {
                     self.close()
-                    return Err(String.from("send: deadline exceeded or connection closed"))
+                    return Err(unsent(dl))
                 }
                 match self.send_stream(body, size, dl, idle) {
                     Ok(early) => Ok(early)
@@ -142,17 +147,17 @@ impl Conn {
                 }
             }
             None => {
-                let wire = http.write_request(sent, self.host, req.keep_alive)?
+                let wire = http.write_request(sent, self.host, req.keep_alive).map_err(ioerror.invalid_input)?
                 if !self.transport().send_by(wire, dl) {
                     self.close()
-                    return Err(String.from("send: deadline exceeded or connection closed"))
+                    return Err(unsent(dl))
                 }
                 Ok(false)
             }
         }
     }
 
-    fn send_stream(inout self, body: http.Body, size: Option[u64], dl: time.Deadline, idle: Option[time.Duration]) -> Result[bool, String] uses net, io, clock {
+    fn send_stream(inout self, body: http.Body, size: Option[u64], dl: time.Deadline, idle: Option[time.Duration]) -> Result[bool, ioerror.Error] uses net, io, clock {
         let mut sent: u64 = 0
         let pull = body.pull
         while true {
@@ -165,13 +170,13 @@ impl Conn {
             if self.answered(time.after_ms(0))? { return Ok(!whole) }
             let b = match pull(65536, by) {
                 Ok(x) => x
-                Err(e) => { return Err("request body: {e.message}") }
+                Err(e) => { return Err(ioerror.new(ioerror.InvalidInput, "request body: {e.message}")) }
             }
             sent += b.len() as u64
             match size {
                 Some(n) => {
-                    if sent > n { return Err("request body: more than its Content-Length ({n})") }
-                    if b.len() == 0 && sent < n { return Err("request body: ended after {sent} of {n} bytes") }
+                    if sent > n { return Err(ioerror.new(ioerror.InvalidInput, "request body: more than its Content-Length ({n})")) }
+                    if b.len() == 0 && sent < n { return Err(ioerror.new(ioerror.UnexpectedEof, "request body: ended after {sent} of {n} bytes")) }
                 }
                 None => {}
             }
@@ -180,7 +185,7 @@ impl Conn {
             if wire.len() > 0 && !self.transport().send_by(wire, by) {
                 // the server may have refused the rest and closed: its answer says more than our error
                 if self.answered(time.after_ms(1000)).unwrap_or(false) { return Ok(true) }
-                return Err(String.from("send: deadline exceeded or connection closed"))
+                return Err(unsent(dl))
             }
             if b.len() == 0 { return Ok(false) }
         }
@@ -188,12 +193,12 @@ impl Conn {
     }
 
     /// Whether a response (not a 1xx one) starts to arrive by `dl`; what arrived is the parser's.
-    fn answered(inout self, dl: time.Deadline) -> Result[bool, String] uses net, io, clock {
+    fn answered(inout self, dl: time.Deadline) -> Result[bool, ioerror.Error] uses net, io, clock {
         let tr = self.transport()
         if !tr.wait_readable(dl)? { return Ok(false) }
         match tr.try_recv(65536)? {
             Some(b) => {
-                if b.len() == 0 { return Err(String.from("connection closed before a response")) }
+                if b.len() == 0 { return Err(ioerror.new(ioerror.UnexpectedEof, "connection closed before a response")) }
                 self.parser.feed(b)
                 Ok(!bytes.starts_with(b, sys.lit("HTTP/1.1 1")))
             }
@@ -204,7 +209,7 @@ impl Conn {
     /// Sends `req` and reads its response (skipping 1xx interim responses), connecting
     /// first if no connection is up. The connection is closed afterwards when either side
     /// asked for it. On Err the connection is closed too (its state is unknown).
-    fn request(inout self, req: http.Request, dl: time.Deadline) -> Result[http.Response, String] uses net, io, clock {
+    fn request(inout self, req: http.Request, dl: time.Deadline) -> Result[http.Response, ioerror.Error] uses net, io, clock {
         let early = self.send_request(req.copy(), true, dl, None)?
         self.response_of(req, early, dl)
     }
@@ -213,12 +218,12 @@ impl Conn {
     /// `Content-Length` header says, else chunked). `idle` is the time each piece may take to be read
     /// and sent, and then the time for the response. A server that answers before it has the whole
     /// body gets no more of it, and the connection is closed after its response.
-    fn request_stream(inout self, req: http.Request, idle: time.Duration) -> Result[http.Response, String] uses net, io, clock {
+    fn request_stream(inout self, req: http.Request, idle: time.Duration) -> Result[http.Response, ioerror.Error] uses net, io, clock {
         let early = self.send_request(req.copy(), true, time.after(idle), Some(idle))?
         self.response_of(req, early, time.after(idle))
     }
 
-    fn response_of(inout self, req: http.Request, early: bool, dl: time.Deadline) -> Result[http.Response, String] uses net, io, clock {
+    fn response_of(inout self, req: http.Request, early: bool, dl: time.Deadline) -> Result[http.Response, ioerror.Error] uses net, io, clock {
         let head = req.method.len() == 4 && bytes.eq(req.method, sys.lit("HEAD"))
         while true {
             if head { self.parser.expect_no_body() }
@@ -232,7 +237,7 @@ impl Conn {
                                 Ok(plain) => { return Ok(plain) }
                                 Err(why) => {
                                     self.close()
-                                    return Err(why)
+                                    return Err(ioerror.new(ioerror.InvalidData, why))
                                 }
                             }
                         }
@@ -246,7 +251,7 @@ impl Conn {
                 }
             }
         }
-        Err(String.from("unreachable"))
+        Err(ioerror.new(ioerror.Other, "unreachable"))
     }
 
     /// Sends `req` and returns the response's head (status and headers, an empty body), leaving the
@@ -254,18 +259,18 @@ impl Conn {
     /// socket until it is asked for. No `Accept-Encoding` is added and nothing is decoded. A body of
     /// more than `max_body` bytes is an error from `read_body` (or from here, for a Content-Length
     /// over it). After the body, or to give it up, call `end_body` before anything else.
-    fn open_response(inout self, req: http.Request, max_body: usize, dl: time.Deadline) -> Result[http.Response, String] uses net, io, clock {
+    fn open_response(inout self, req: http.Request, max_body: usize, dl: time.Deadline) -> Result[http.Response, ioerror.Error] uses net, io, clock {
         let early = self.send_request(req.copy(), false, dl, None)?
         self.head_of(req, max_body, early, dl)
     }
 
     /// `open_response` with a body from `req.stream`, sent as `request_stream` sends it.
-    fn open_response_stream(inout self, req: http.Request, max_body: usize, idle: time.Duration) -> Result[http.Response, String] uses net, io, clock {
+    fn open_response_stream(inout self, req: http.Request, max_body: usize, idle: time.Duration) -> Result[http.Response, ioerror.Error] uses net, io, clock {
         let early = self.send_request(req.copy(), false, time.after(idle), Some(idle))?
         self.head_of(req, max_body, early, time.after(idle))
     }
 
-    fn head_of(inout self, req: http.Request, max_body: usize, early: bool, dl: time.Deadline) -> Result[http.Response, String] uses net, io, clock {
+    fn head_of(inout self, req: http.Request, max_body: usize, early: bool, dl: time.Deadline) -> Result[http.Response, ioerror.Error] uses net, io, clock {
         self.parser.stream_body(max_body)
         let head = req.method.len() == 4 && bytes.eq(req.method, sys.lit("HEAD"))
         while true {
@@ -283,14 +288,14 @@ impl Conn {
                 }
             }
         }
-        Err(String.from("unreachable"))
+        Err(ioerror.new(ioerror.Other, "unreachable"))
     }
 
     /// 1 to `max` bytes of the body `open_response` left, waiting until `dl`; empty at its end. A
     /// `TimedOut` leaves the response as it was, so it can be read again; any other error (a bad or
     /// truncated body, a lost connection) closes the connection.
-    fn read_body(inout self, max: usize, dl: time.Deadline) -> Result[List[u8], stream.Error] uses net, io, clock {
-        if max == 0 { return Err(stream.error(stream.InvalidInput, "read of 0 bytes")) }
+    fn read_body(inout self, max: usize, dl: time.Deadline) -> Result[List[u8], ioerror.Error] uses net, io, clock {
+        if max == 0 { return Err(ioerror.new(ioerror.InvalidInput, "read of 0 bytes")) }
         let mut received = false
         while true {
             match self.parser.body_next(max) {
@@ -298,21 +303,21 @@ impl Conn {
                 parse.End => { return Ok(List.new()) }
                 parse.Broken(st, why) => {
                     self.close()
-                    return Err(stream.error_text(stream.InvalidData, bad(why)))
+                    return Err(ioerror.new(ioerror.InvalidData, bad(why)))
                 }
                 parse.Wait => {}
             }
-            if !self.open { return Err(stream.error(stream.NotConnected, "the connection is closed")) }
+            if !self.open { return Err(ioerror.new(ioerror.NotConnected, "the connection is closed")) }
             // a peer that keeps sending framing and no data must not outlast the deadline
-            if received && dl.expired() { return Err(stream.error(stream.TimedOut, "response body: deadline exceeded")) }
+            if received && dl.expired() { return Err(ioerror.new(ioerror.TimedOut, "response body: deadline exceeded")) }
             let tr = self.transport()
             match tr.wait_readable(dl) {
                 Ok(ready) => {
-                    if !ready { return Err(stream.error(stream.TimedOut, "response body: deadline exceeded")) }
+                    if !ready { return Err(ioerror.new(ioerror.TimedOut, "response body: deadline exceeded")) }
                 }
                 Err(e) => {
                     self.close()
-                    return Err(stream.error_text(stream.Other, e))
+                    return Err(e)
                 }
             }
             match tr.try_recv(65536) {
@@ -323,7 +328,7 @@ impl Conn {
                             parse.Done(m) => {}
                             _ => {
                                 self.close()
-                                return Err(stream.error(stream.UnexpectedEof, "connection closed before the end of the response body"))
+                                return Err(ioerror.new(ioerror.UnexpectedEof, "connection closed before the end of the response body"))
                             }
                         }
                     } else {
@@ -333,11 +338,11 @@ impl Conn {
                 Ok(None) => { received = true }
                 Err(e) => {
                     self.close()
-                    return Err(stream.error_text(stream.ConnectionReset, e))
+                    return Err(e)
                 }
             }
         }
-        Err(stream.error(stream.Other, "unreachable"))
+        Err(ioerror.new(ioerror.Other, "unreachable"))
     }
 
     /// Whether the body `open_response` left has been read to its end.
@@ -353,22 +358,22 @@ impl Conn {
         self.parser = parse.responses(self.lim)
     }
 
-    fn read_one(inout self, dl: time.Deadline) -> Result[http.Response, String] uses net, io, clock {
+    fn read_one(inout self, dl: time.Deadline) -> Result[http.Response, ioerror.Error] uses net, io, clock {
         while true {
             match self.parser.next() {
                 parse.Done(m) => { return Ok(parse.to_response(m)) }
-                parse.Bad(st, why) => { return Err(bad(why)) }
+                parse.Bad(st, why) => { return Err(ioerror.new(ioerror.InvalidData, bad(why))) }
                 parse.More => {}
             }
             let tr = self.transport()
-            if !tr.wait_readable(dl)? { return Err(String.from("response: deadline exceeded")) }
+            if !tr.wait_readable(dl)? { return Err(ioerror.new(ioerror.TimedOut, "response: deadline exceeded")) }
             match tr.try_recv(65536)? {
                 Some(b) => {
                     if b.len() == 0 {
                         match self.parser.eof() {
                             parse.Done(m) => { return Ok(parse.to_response(m)) }
-                            parse.Bad(st, why) => { return Err(bad(why)) }
-                            parse.More => { return Err(String.from("connection closed before a response")) }
+                            parse.Bad(st, why) => { return Err(ioerror.new(ioerror.InvalidData, bad(why))) }
+                            parse.More => { return Err(ioerror.new(ioerror.UnexpectedEof, "connection closed before a response")) }
                         }
                     }
                     self.parser.feed(b)
@@ -376,7 +381,7 @@ impl Conn {
                 None => {}
             }
         }
-        Err(String.from("unreachable"))
+        Err(ioerror.new(ioerror.Other, "unreachable"))
     }
 
     /// The connection's bytes: the socket and, over https, its TLS session.
@@ -412,7 +417,7 @@ fn bad(why: List[u8]) -> String {
 }
 
 /// One request on a new connection, closed afterwards.
-pub fn fetch(a: net.Addr, req: http.Request, dl: time.Deadline) -> Result[http.Response, String] uses net, io, clock {
+pub fn fetch(a: net.Addr, req: http.Request, dl: time.Deadline) -> Result[http.Response, ioerror.Error] uses net, io, clock {
     let mut c = connect(a, dl)?
     let mut r = req.copy()
     r.keep_alive = false
@@ -422,12 +427,12 @@ pub fn fetch(a: net.Addr, req: http.Request, dl: time.Deadline) -> Result[http.R
 }
 
 /// GET `target` (one-shot).
-pub fn get(a: net.Addr, target: str, dl: time.Deadline) -> Result[http.Response, String] uses net, io, clock {
+pub fn get(a: net.Addr, target: str, dl: time.Deadline) -> Result[http.Response, ioerror.Error] uses net, io, clock {
     fetch(a, http.request("GET", sys.lit(target)), dl)
 }
 
 /// POST `body` with `content_type` to `target` (one-shot).
-pub fn post(a: net.Addr, target: str, content_type: str, body: List[u8], dl: time.Deadline) -> Result[http.Response, String] uses net, io, clock {
+pub fn post(a: net.Addr, target: str, content_type: str, body: List[u8], dl: time.Deadline) -> Result[http.Response, ioerror.Error] uses net, io, clock {
     let mut r = http.request("POST", sys.lit(target))
     r.set_header("Content-Type", sys.lit(content_type))
     r.body = body
@@ -468,9 +473,9 @@ pub fn host_header_for(name: List[u8], port: i32, dflt: i32) -> List[u8] {
 }
 
 /// The addresses of `name` (a literal is itself; a name is looked up before `dl`).
-pub fn resolve(name: List[u8], port: i32, dl: time.Deadline) -> Result[List[net.Addr], String] uses net, io, clock {
-    if !valid_host(name) { return Err(String.from("not a valid host name")) }
-    if port < 1 || port > 65535 { return Err(String.from("not a valid port")) }
+pub fn resolve(name: List[u8], port: i32, dl: time.Deadline) -> Result[List[net.Addr], ioerror.Error] uses net, io, clock {
+    if !valid_host(name) { return Err(ioerror.new(ioerror.InvalidInput, "not a valid host name")) }
+    if port < 1 || port > 65535 { return Err(ioerror.new(ioerror.InvalidInput, "not a valid port")) }
     match net.parse(name, port) {
         Ok(a) => {
             let mut one: List[net.Addr] = List.new()
@@ -480,17 +485,17 @@ pub fn resolve(name: List[u8], port: i32, dl: time.Deadline) -> Result[List[net.
         Err(e) => {}
     }
     // a colon means an IPv6 literal, and it did not parse
-    if bytes.find_byte(name, 58, 0).is_some() { return Err(String.from("not a valid host name")) }
+    if bytes.find_byte(name, 58, 0).is_some() { return Err(ioerror.new(ioerror.InvalidInput, "not a valid host name")) }
     let found = net.lookup_by(name, bytes.from_u64(port as u64), 0, net.STREAM, dl)?
-    if found.len() == 0 { return Err(String.from("no address for the host name")) }
+    if found.len() == 0 { return Err(ioerror.new(ioerror.NotFound, "no address for the host name")) }
     Ok(found)
 }
 
 /// Resolves `name` and connects to the first address that accepts before `dl`: each attempt
 /// may use an equal share of the time left.
-fn connect_name(name: List[u8], port: i32, dl: time.Deadline) -> Result[Dialed, String] uses net, io, clock {
+fn connect_name(name: List[u8], port: i32, dl: time.Deadline) -> Result[Dialed, ioerror.Error] uses net, io, clock {
     let addrs = resolve(name, port, dl)?
-    let mut last = String.from("no address")
+    let mut last = ioerror.new(ioerror.NotFound, "no address")
     let mut i: usize = 0
     for a in addrs {
         let left = addrs.len() - i
@@ -507,12 +512,12 @@ fn connect_name(name: List[u8], port: i32, dl: time.Deadline) -> Result[Dialed, 
 
 /// Connects to `name:port` (a host name, or an IPv4/IPv6 address) before `dl`; see the module
 /// comment.
-pub fn connect_host(name: str, port: i32, dl: time.Deadline) -> Result[Conn, String] uses net, io, clock {
+pub fn connect_host(name: str, port: i32, dl: time.Deadline) -> Result[Conn, ioerror.Error] uses net, io, clock {
     connect_host_with(name, port, http.limits(), dl)
 }
 
 /// `connect_host`, with limits on the responses it will read.
-pub fn connect_host_with(name: str, port: i32, lim: http.Limits, dl: time.Deadline) -> Result[Conn, String] uses net, io, clock {
+pub fn connect_host_with(name: str, port: i32, lim: http.Limits, dl: time.Deadline) -> Result[Conn, ioerror.Error] uses net, io, clock {
     let n = sys.lit(name)
     let d = connect_name(n, port, dl)?
     // an address literal is reconnected without the resolver; a name is resolved again
@@ -524,7 +529,7 @@ pub fn connect_host_with(name: str, port: i32, lim: http.Limits, dl: time.Deadli
 /// calls this): the TCP connection is made as for http, then `connector` runs the TLS handshake on it (and
 /// on every reconnect) before the deadline `dl`, which covers both. The Host header omits the scheme's
 /// default port (80, or 443 over TLS).
-pub fn connect_bytes(name: List[u8], port: i32, lim: http.Limits, connector: Option[transport.Connector], dl: time.Deadline) -> Result[Conn, String] uses net, io, clock {
+pub fn connect_bytes(name: List[u8], port: i32, lim: http.Limits, connector: Option[transport.Connector], dl: time.Deadline) -> Result[Conn, ioerror.Error] uses net, io, clock {
     let d = connect_name(name, port, dl)?
     let sec = start_tls(d.fd, connector, dl)?
     let literal = net.parse(name, port).is_ok()
@@ -533,7 +538,7 @@ pub fn connect_bytes(name: List[u8], port: i32, lim: http.Limits, connector: Opt
 }
 
 /// One request to `name:port` on a new connection, closed afterwards.
-pub fn fetch_host(name: str, port: i32, req: http.Request, dl: time.Deadline) -> Result[http.Response, String] uses net, io, clock {
+pub fn fetch_host(name: str, port: i32, req: http.Request, dl: time.Deadline) -> Result[http.Response, ioerror.Error] uses net, io, clock {
     let mut c = connect_host(name, port, dl)?
     let mut r = req.copy()
     r.keep_alive = false
@@ -543,12 +548,12 @@ pub fn fetch_host(name: str, port: i32, req: http.Request, dl: time.Deadline) ->
 }
 
 /// GET `target` from `name:port` (one-shot).
-pub fn get_host(name: str, port: i32, target: str, dl: time.Deadline) -> Result[http.Response, String] uses net, io, clock {
+pub fn get_host(name: str, port: i32, target: str, dl: time.Deadline) -> Result[http.Response, ioerror.Error] uses net, io, clock {
     fetch_host(name, port, http.request("GET", sys.lit(target)), dl)
 }
 
 /// POST `body` with `content_type` to `target` on `name:port` (one-shot).
-pub fn post_host(name: str, port: i32, target: str, content_type: str, body: List[u8], dl: time.Deadline) -> Result[http.Response, String] uses net, io, clock {
+pub fn post_host(name: str, port: i32, target: str, content_type: str, body: List[u8], dl: time.Deadline) -> Result[http.Response, ioerror.Error] uses net, io, clock {
     let mut r = http.request("POST", sys.lit(target))
     r.set_header("Content-Type", sys.lit(content_type))
     r.body = body

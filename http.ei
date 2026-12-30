@@ -13,6 +13,7 @@
 
 import core.sys
 import std.bytes
+import std.ioerror
 import std.stream
 import std.time
 
@@ -65,19 +66,19 @@ pub type Planner = fn(List[u8], List[u8]) -> Plan
 /// longer than `dl` and the server's read timeout (the gap between two reads, not the whole
 /// body) and fails when the body is over its limit, malformed or cut short. It implements
 /// `stream.Reader`. What the handler leaves unread is read and dropped by the server.
-pub type Pull = fn(usize, time.Deadline) -> Result[List[u8], stream.Error]
+pub type Pull = fn(usize, time.Deadline) -> Result[List[u8], ioerror.Error]
 
 pub type Body = { pull: Pull }
 
 impl stream.Reader for Body {
-    fn read(inout self, max: usize) -> Result[List[u8], stream.Error] uses io {
-        if max == 0 { return Err(stream.error(stream.InvalidInput, "read of 0 bytes")) }
+    fn read(inout self, max: usize) -> Result[List[u8], ioerror.Error] uses io {
+        if max == 0 { return Err(ioerror.new(ioerror.InvalidInput, "read of 0 bytes")) }
         let f = self.pull
         f(max, time.never())
     }
 
-    fn read_by(inout self, max: usize, dl: time.Deadline) -> Result[List[u8], stream.Error] uses io, clock {
-        if max == 0 { return Err(stream.error(stream.InvalidInput, "read of 0 bytes")) }
+    fn read_by(inout self, max: usize, dl: time.Deadline) -> Result[List[u8], ioerror.Error] uses io, clock {
+        if max == 0 { return Err(ioerror.new(ioerror.InvalidInput, "read of 0 bytes")) }
         let f = self.pull
         f(max, dl)
     }
@@ -90,8 +91,8 @@ impl stream.Reader for Body {
 /// until `dl` (`TimedOut`) or until the client has gone (`BrokenPipe`), so a stream that has
 /// nothing to send can tell that nobody listens any more.
 pub type Duplex = {
-    recv: fn(usize, time.Deadline) -> Result[List[u8], stream.Error],
-    send: fn(List[u8]) -> Result[(), stream.Error],
+    recv: fn(usize, time.Deadline) -> Result[List[u8], ioerror.Error],
+    send: fn(List[u8]) -> Result[(), ioerror.Error],
     stopping: fn() -> bool,
 }
 
@@ -109,13 +110,13 @@ pub type Stream = { run: fn(Duplex), raw: bool }
 
 impl Duplex {
     /// Writes `data`.
-    fn write(self, data: List[u8]) -> Result[(), stream.Error] {
+    fn write(self, data: List[u8]) -> Result[(), ioerror.Error] {
         let f = self.send
         f(data)
     }
 
     /// Reads 1 to `max` bytes (none: the client closed), waiting no longer than `dl`.
-    fn read_by(self, max: usize, dl: time.Deadline) -> Result[List[u8], stream.Error] {
+    fn read_by(self, max: usize, dl: time.Deadline) -> Result[List[u8], ioerror.Error] {
         let f = self.recv
         f(max, dl)
     }

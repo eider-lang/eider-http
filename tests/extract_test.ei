@@ -5,7 +5,7 @@ import core.sys
 import std.bytes
 import std.io
 import std.serialization
-import std.stream
+import std.ioerror
 import std.sync
 import std.time
 import http
@@ -228,8 +228,8 @@ fn main() uses io, clock {
 fn streamed(body: List[u8], piece: usize, max: usize) -> String uses io, clock {
     let pos = sync.lock(0 as usize)
     let data = body.copy()
-    let pull: http.Pull = |n: usize, dl: time.Deadline| -> Result[List[u8], stream.Error] {
-        pos.modify(|inout p: usize| -> Result[List[u8], stream.Error] {
+    let pull: http.Pull = |n: usize, dl: time.Deadline| -> Result[List[u8], ioerror.Error] {
+        pos.modify(|inout p: usize| -> Result[List[u8], ioerror.Error] {
             let mut out: List[u8] = List.new()
             let take = if n < piece { n } else { piece }
             while out.len() < take && p < data.len() {

@@ -6,6 +6,7 @@ import std.bytes
 import std.fd
 import std.io
 import std.net
+import std.ioerror
 import std.stream
 import std.sync
 import std.time
@@ -15,7 +16,7 @@ import http.sock
 
 /// "hello " at once, "world" 300 ms after it was asked for; `n` counts the pieces asked for.
 fn slow_end(n: sync.Lock[i32]) -> http.Body uses clock {
-    http.Body(|max: usize, _dl: time.Deadline| -> Result[List[u8], stream.Error] {
+    http.Body(|max: usize, _dl: time.Deadline| -> Result[List[u8], ioerror.Error] {
         let i = n.modify(|inout x: i32| -> i32 {
             x += 1
             x

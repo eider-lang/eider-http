@@ -10,6 +10,7 @@ import core.sys
 import std.bytes
 import std.fd
 import std.io
+import std.ioerror
 import std.net
 import std.time
 import std.task
@@ -79,12 +80,12 @@ fn show_resp(r: http.Response) uses io {
     io.outln(l)
 }
 
-fn show(r: Result[http.Response, String]) uses io {
+fn show(r: Result[http.Response, ioerror.Error]) uses io {
     match r {
         Ok(resp) => show_resp(resp)
         Err(e) => {
             let mut m = String.from("error: ")
-            m.append(e)
+            m.append(e.message)
             print(m)
         }
     }
@@ -328,7 +329,7 @@ fn main() uses io, net, clock, threads {
     // nothing listens any more
     match client.get(e, "/hello", dl) {
         Ok(r) => print("still serving?")
-        Err(m) => print(bytes.ends_with(m.bytes(), lit("Connection refused")))
+        Err(m) => print(bytes.ends_with(m.to_string().bytes(), lit("Connection refused")))
     }
     idle.close()
 }

@@ -48,6 +48,7 @@ import core.sys
 import std.bytes
 import std.fd
 import std.fs
+import std.ioerror
 import std.stream
 import std.sync
 import std.time
@@ -175,7 +176,7 @@ impl Cancel {
 pub const CANCEL_STEP_MS: i64 = 100
 
 /// A client that verifies https servers against the operating system's CA bundle (read now).
-pub fn system() -> Result[Client, String] uses fs {
+pub fn system() -> Result[Client, ioerror.Error] uses fs {
     let tls = secure.client_system()?
     Ok(new().with_tls(tls))
 }
@@ -196,14 +197,14 @@ pub type Call = {
 /// `Content-Length`, and checked against what `open` gives); None: not known, and it goes out chunked
 /// over HTTP/1.1. `open` starts it from its beginning: it is called for each time the body is
 /// sent, which is more than once when a 307 or 308 redirect is followed or a dead pooled connection is replaced.
-pub type Source = { size: Option[u64], open: fn() -> Result[http.Body, String] }
+pub type Source = { size: Option[u64], open: fn() -> Result[http.Body, ioerror.Error] }
 
 /// The bytes of `b`.
 pub fn bytes_source(b: List[u8]) -> Source {
     let n = b.len() as u64
-    Source(Some(n), || -> Result[http.Body, String] {
+    Source(Some(n), || -> Result[http.Body, ioerror.Error] {
         let at = sync.lock(0 as usize)
-        Ok(http.Body(|max: usize, _dl: time.Deadline| -> Result[List[u8], stream.Error] {
+        Ok(http.Body(|max: usize, _dl: time.Deadline| -> Result[List[u8], ioerror.Error] {
             Ok(at.modify(|inout i: usize| -> List[u8] {
                 let to = if b.len() - i < max { b.len() } else { i + max }
                 let out = bytes.slice(b, i, to)
@@ -215,19 +216,16 @@ pub fn bytes_source(b: List[u8]) -> Source {
 }
 
 /// The file `path`, of the size it has now: a file that then grows or shrinks fails the call.
-pub fn file_source(path: List[u8]) -> Result[Source, String] uses fs, io {
+pub fn file_source(path: List[u8]) -> Result[Source, ioerror.Error] uses fs, io {
     let n = fs.stat(path.copy())?.size
-    Ok(Source(Some(n as u64), || -> Result[http.Body, String] {
+    Ok(Source(Some(n as u64), || -> Result[http.Body, ioerror.Error] {
         let f = fd.open(path.copy(), fd.READ, 0)?
         // closed when the last copy of the reader goes. In a Mutex, whose copies share it: an `Owned` by itself is
         // dropped twice when the reader goes through a channel or a `sync.Lock`
         let own = Mutex.new(fd.own(f))
-        Ok(http.Body(|max: usize, _dl: time.Deadline| -> Result[List[u8], stream.Error] {
+        Ok(http.Body(|max: usize, _dl: time.Deadline| -> Result[List[u8], ioerror.Error] {
             let _held = own
-            match fd.read(f, max as i64) {
-                Ok(b) => Ok(b)
-                Err(m) => Err(stream.error_text(stream.Other, m))
-            }
+            fd.read(f, max as i64)
         }))
     }))
 }
@@ -236,13 +234,13 @@ pub fn file_source(path: List[u8]) -> Result[Source, String] uses fs, io {
 /// send it again fails.
 pub fn once_source(body: http.Body, size: Option[u64]) -> Source {
     let used = sync.lock(false)
-    Source(size, || -> Result[http.Body, String] {
+    Source(size, || -> Result[http.Body, ioerror.Error] {
         let was = used.modify(|inout u: bool| -> bool {
             let w = u
             u = true
             w
         })
-        if was { return Err(String.from("the request body can't be sent again: it can be read only once")) }
+        if was { return Err(ioerror.new(ioerror.InvalidInput, "the request body can't be sent again: it can be read only once")) }
         Ok(body)
     })
 }
@@ -416,32 +414,32 @@ impl Client {
     }
 
     /// GET `url`.
-    fn get(self, url: List[u8]) -> Result[http.Response, String] uses net, io, clock, threads { self.send(call("GET", url)) }
+    fn get(self, url: List[u8]) -> Result[http.Response, ioerror.Error] uses net, io, clock, threads { self.send(call("GET", url)) }
 
     /// HEAD `url`.
-    fn head(self, url: List[u8]) -> Result[http.Response, String] uses net, io, clock, threads { self.send(call("HEAD", url)) }
+    fn head(self, url: List[u8]) -> Result[http.Response, ioerror.Error] uses net, io, clock, threads { self.send(call("HEAD", url)) }
 
     /// DELETE `url`.
-    fn delete(self, url: List[u8]) -> Result[http.Response, String] uses net, io, clock, threads { self.send(call("DELETE", url)) }
+    fn delete(self, url: List[u8]) -> Result[http.Response, ioerror.Error] uses net, io, clock, threads { self.send(call("DELETE", url)) }
 
     /// POST `body` to `url`.
-    fn post(self, url: List[u8], content_type: str, body: List[u8]) -> Result[http.Response, String] uses net, io, clock, threads {
+    fn post(self, url: List[u8], content_type: str, body: List[u8]) -> Result[http.Response, ioerror.Error] uses net, io, clock, threads {
         self.send(call("POST", url).with_body(content_type, body))
     }
 
     /// PUT `body` to `url`.
-    fn put(self, url: List[u8], content_type: str, body: List[u8]) -> Result[http.Response, String] uses net, io, clock, threads {
+    fn put(self, url: List[u8], content_type: str, body: List[u8]) -> Result[http.Response, ioerror.Error] uses net, io, clock, threads {
         self.send(call("PUT", url).with_body(content_type, body))
     }
 
     /// PATCH `body` to `url`.
-    fn patch(self, url: List[u8], content_type: str, body: List[u8]) -> Result[http.Response, String] uses net, io, clock, threads {
+    fn patch(self, url: List[u8], content_type: str, body: List[u8]) -> Result[http.Response, ioerror.Error] uses net, io, clock, threads {
         self.send(call("PATCH", url).with_body(content_type, body))
     }
 
     /// Sends `c`: the whole exchange (cookies, the pool, redirects) before one deadline. A response with any status is an Ok;
     /// Err is for what could not be done (URL, connection, timeout, a refused or endless redirect, a response that does not parse).
-    fn send(self, c: Call) -> Result[http.Response, String] uses net, io, clock, threads {
+    fn send(self, c: Call) -> Result[http.Response, ioerror.Error] uses net, io, clock, threads {
         let (resp, body) = self.drive(c, false, None)?
         Ok(resp)
     }
@@ -451,25 +449,25 @@ impl Client {
     /// timeout covers everything up to the head, then each read of the body by itself. No
     /// `Accept-Encoding` is added and nothing is decoded: a `Content-Encoding` stays in the headers and
     /// the bytes are as sent. `limits.max_body` does not apply.
-    fn open(self, c: Call) -> Result[Opened, String] uses net, io, clock, threads {
+    fn open(self, c: Call) -> Result[Opened, ioerror.Error] uses net, io, clock, threads {
         self.opened(c, None)
     }
 
     /// `open`, with the body's reads stopped by `stop.cancel()` from any task (`read_by` cannot be
     /// used for that: its deadline is set before the wait begins).
-    fn open_cancellable(self, c: Call, stop: Cancel) -> Result[Opened, String] uses net, io, clock, threads {
+    fn open_cancellable(self, c: Call, stop: Cancel) -> Result[Opened, ioerror.Error] uses net, io, clock, threads {
         self.opened(c, Some(stop))
     }
 
-    fn opened(self, c: Call, stop: Option[Cancel]) -> Result[Opened, String] uses net, io, clock, threads {
+    fn opened(self, c: Call, stop: Option[Cancel]) -> Result[Opened, ioerror.Error] uses net, io, clock, threads {
         let (resp, body) = self.drive(c, true, stop)?
         match body {
             Some(b) => Ok(Opened(resp, b))
-            None => Err(String.from("unreachable"))
+            None => Err(ioerror.new(ioerror.Other, "unreachable"))
         }
     }
 
-    fn drive(self, c: Call, streaming: bool, cancel: Option[Cancel]) -> Result[(http.Response, Option[Incoming]), String] uses net, io, clock, threads {
+    fn drive(self, c: Call, streaming: bool, cancel: Option[Cancel]) -> Result[(http.Response, Option[Incoming]), ioerror.Error] uses net, io, clock, threads {
         let timeout = match c.timeout {
             Some(d) => d
             None => self.opt.timeout
@@ -480,7 +478,7 @@ impl Client {
             Some(n) => n
             None => self.opt.max_redirects
         }
-        let mut target = self.resolve_first(c.url)?
+        let mut target = self.resolve_first(c.url).map_err(ioerror.invalid_input)?
         let mut method = c.method.copy()
         let mut body = c.body.copy()
         let mut headers: List[http.Header] = List.new()
@@ -535,7 +533,7 @@ impl Client {
             if !is_redirect(resp.status) || hops >= limit || loc.is_none() {
                 if is_redirect(resp.status) && loc.is_some() && limit > 0 {
                     close_left(body_left)
-                    return Err(too_many(limit))
+                    return Err(ioerror.new(ioerror.InvalidData, too_many(limit)))
                 }
                 resp.set_ctx("url", target.text())
                 resp.set_ctx("redirects", bytes.from_u64(hops as u64))
@@ -545,9 +543,9 @@ impl Client {
                 Some(b) => { discard(b) }
                 None => {}
             }
-            let next = resolve(target, loc.unwrap())?
+            let next = resolve(target, loc.unwrap()).map_err(ioerror.invalid_data)?
             if target.secure && !next.secure && !self.opt.allow_downgrade {
-                return Err(String.from("redirect from https to http refused (with_allow_downgrade(true) follows it)"))
+                return Err(ioerror.new(ioerror.InvalidInput, "redirect from https to http refused (with_allow_downgrade(true) follows it)"))
             }
             if !same_origin(target, next) { headers = strip_credentials(headers) }
             // the method and the body of the next hop
@@ -565,11 +563,11 @@ impl Client {
             target = next
             hops += 1
         }
-        Err(String.from("unreachable"))
+        Err(ioerror.new(ioerror.Other, "unreachable"))
     }
 
     /// `exchange`, up to the response's head.
-    fn exchange_open(self, t: Target, req0: http.Request, src: Option[Source], idle: time.Duration, dl: time.Deadline, cancel: Option[Cancel]) -> Result[(http.Response, Incoming), String] uses net, io, clock, threads {
+    fn exchange_open(self, t: Target, req0: http.Request, src: Option[Source], idle: time.Duration, dl: time.Deadline, cancel: Option[Cancel]) -> Result[(http.Response, Incoming), ioerror.Error] uses net, io, clock, threads {
         let key = t.origin()
         let me = self
         me.pool.modify(|inout p: Pool| -> () { p.requests += 1 })
@@ -606,13 +604,13 @@ impl Client {
                                 self.drop_mux(key.copy())
                                 if reused && tries < 2 && idempotent(req.method) && !dl.expired() { continue }
                             }
-                            return Err(e.why)
+                            return Err(e.to_io())
                         }
                     }
                 }
             }
         }
-        Err(String.from("unreachable"))
+        Err(ioerror.new(ioerror.Other, "unreachable"))
     }
 
     fn resolve_first(self, url: List[u8]) -> Result[Target, String] {
@@ -636,7 +634,7 @@ impl Client {
     }
 
     /// One request to one origin: a connection from the pool or a new one, with the retry for a pooled connection that turned out dead.
-    fn exchange(self, t: Target, req0: http.Request, src: Option[Source], idle: time.Duration, dl: time.Deadline) -> Result[http.Response, String] uses net, io, clock, threads {
+    fn exchange(self, t: Target, req0: http.Request, src: Option[Source], idle: time.Duration, dl: time.Deadline) -> Result[http.Response, ioerror.Error] uses net, io, clock, threads {
         let key = t.origin()
         let me = self
         me.pool.modify(|inout p: Pool| -> () { p.requests += 1 })
@@ -669,20 +667,20 @@ impl Client {
                                 self.drop_mux(key.copy())
                                 if reused && tries < 2 && idempotent(req.method) && !dl.expired() { continue }
                             }
-                            return Err(e.why)
+                            return Err(e.to_io())
                         }
                     }
                 }
             }
         }
-        Err(String.from("unreachable"))
+        Err(ioerror.new(ioerror.Other, "unreachable"))
     }
 
     // ---- the pool
 
     /// A connection for `t`: from the pool, else a new one (at most one task at a time dials an https
     /// authority whose protocol is not known to be HTTP/1.1, so that a burst of first calls ends up on one h2 connection).
-    fn lease(self, t: Target, key: List[u8], dl: time.Deadline) -> Result[Lease, String] uses net, io, clock, threads {
+    fn lease(self, t: Target, key: List[u8], dl: time.Deadline) -> Result[Lease, ioerror.Error] uses net, io, clock, threads {
         match self.take_live(key.copy()) {
             Some(l) => { return Ok(l) }
             None => {}
@@ -690,7 +688,7 @@ impl Client {
         if t.secure && self.opt.h2 && self.proto_of(key.copy()) != 1 {
             let gate = self.gate(key.copy())
             let me = self
-            return gate.modify(|inout g: bool| -> Result[Lease, String] {
+            return gate.modify(|inout g: bool| -> Result[Lease, ioerror.Error] {
                 match me.take_live(key.copy()) {
                     Some(l) => { return Ok(l) }
                     None => {}
@@ -848,7 +846,7 @@ impl Client {
     }
 
     /// Opens a connection to `t` and records what it speaks.
-    fn dial(self, t: Target, key: List[u8], dl: time.Deadline) -> Result[Lease, String] uses net, io, clock, threads {
+    fn dial(self, t: Target, key: List[u8], dl: time.Deadline) -> Result[Lease, ioerror.Error] uses net, io, clock, threads {
         let mut cn = if t.secure {
             let protos = if self.opt.h2 { List["h2".bytes(), "http/1.1".bytes()] } else { List["http/1.1".bytes()] }
             let greet = match self.opt.connector {
@@ -856,7 +854,7 @@ impl Client {
                 None => {
                     match self.tls {
                         Some(tls) => tls.connector_alpn(t.host.copy(), protos)
-                        None => { return Err(String.from("an https URL needs a trust configuration: Client.with_tls(..) or pool.system()")) }
+                        None => { return Err(ioerror.new(ioerror.InvalidInput, "an https URL needs a trust configuration: Client.with_tls(..) or pool.system()")) }
                     }
                 }
             }
@@ -877,7 +875,7 @@ impl Client {
                 }
                 Err(e) => {
                     cn.close()
-                    return Err(e.why)
+                    return Err(e.to_io())
                 }
             }
         }
@@ -910,15 +908,15 @@ pub type Opened = { head: http.Response, body: Incoming }
 pub type Incoming = { data: http.Body, stop: fn() -> () }
 
 impl stream.Reader for Incoming {
-    fn read(inout self, max: usize) -> Result[List[u8], stream.Error] uses io {
+    fn read(inout self, max: usize) -> Result[List[u8], ioerror.Error] uses io {
         let f = self.data.pull
-        if max == 0 { return Err(stream.error(stream.InvalidInput, "read of 0 bytes")) }
+        if max == 0 { return Err(ioerror.new(ioerror.InvalidInput, "read of 0 bytes")) }
         f(max, time.never())
     }
 
-    fn read_by(inout self, max: usize, dl: time.Deadline) -> Result[List[u8], stream.Error] uses io, clock {
+    fn read_by(inout self, max: usize, dl: time.Deadline) -> Result[List[u8], ioerror.Error] uses io, clock {
         let f = self.data.pull
-        if max == 0 { return Err(stream.error(stream.InvalidInput, "read of 0 bytes")) }
+        if max == 0 { return Err(ioerror.new(ioerror.InvalidInput, "read of 0 bytes")) }
         f(max, dl)
     }
 }
@@ -933,14 +931,14 @@ impl Incoming {
 
 /// What an `Incoming` reads from: an HTTP/1.1 connection or an HTTP/2 stream (one element of one of the
 /// two lists, until the body is over).
-type Pipe = { one: List[client.Conn], two: List[h2.Stream], keep_alive: bool, ended: bool, broken: Option[stream.Error] }
+type Pipe = { one: List[client.Conn], two: List[h2.Stream], keep_alive: bool, ended: bool, broken: Option[ioerror.Error] }
 
 fn incoming(pipe: Pipe, me: Client, key: List[u8], idle: time.Duration, cancel: Option[Cancel]) -> Incoming uses net, io, clock, threads {
     let shared = sync.lock(pipe)
-    let pull = |max: usize, dl: time.Deadline| -> Result[List[u8], stream.Error] {
+    let pull = |max: usize, dl: time.Deadline| -> Result[List[u8], ioerror.Error] {
         let limit = dl.earlier(time.after(idle))
         match cancel {
-            None => shared.modify(|inout p: Pipe| -> Result[List[u8], stream.Error] { pipe_read(inout p, me, key.copy(), max, limit) })
+            None => shared.modify(|inout p: Pipe| -> Result[List[u8], ioerror.Error] { pipe_read(inout p, me, key.copy(), max, limit) })
             Some(stop) => {
                 // wait in steps, looking at the flag between them: a read that timed out can be taken up again
                 while true {
@@ -948,14 +946,14 @@ fn incoming(pipe: Pipe, me: Client, key: List[u8], idle: time.Duration, cancel: 
                         shared.modify(|inout p: Pipe| -> () { pipe_close(inout p, me, key.copy(), "the read was cancelled") })
                     }
                     let step = limit.earlier(time.after_ms(CANCEL_STEP_MS))
-                    match shared.modify(|inout p: Pipe| -> Result[List[u8], stream.Error] { pipe_read(inout p, me, key.copy(), max, step) }) {
+                    match shared.modify(|inout p: Pipe| -> Result[List[u8], ioerror.Error] { pipe_read(inout p, me, key.copy(), max, step) }) {
                         Ok(b) => { return Ok(b) }
                         Err(e) => {
-                            if e.kind != stream.TimedOut || limit.expired() { return Err(e) }
+                            if e.kind != ioerror.TimedOut || limit.expired() { return Err(e) }
                         }
                     }
                 }
-                Err(stream.error(stream.Other, "unreachable"))
+                Err(ioerror.new(ioerror.Other, "unreachable"))
             }
         }
     }
@@ -970,7 +968,7 @@ fn incoming(pipe: Pipe, me: Client, key: List[u8], idle: time.Duration, cancel: 
     body
 }
 
-fn pipe_read(inout p: Pipe, me: Client, key: List[u8], max: usize, dl: time.Deadline) -> Result[List[u8], stream.Error] uses net, io, clock, threads {
+fn pipe_read(inout p: Pipe, me: Client, key: List[u8], max: usize, dl: time.Deadline) -> Result[List[u8], ioerror.Error] uses net, io, clock, threads {
     match p.broken {
         Some(e) => { return Err(e.copy()) }
         None => {}
@@ -983,7 +981,7 @@ fn pipe_read(inout p: Pipe, me: Client, key: List[u8], max: usize, dl: time.Dead
                 return Ok(b)
             }
             Err(e) => {
-                if e.kind != stream.TimedOut {
+                if e.kind != ioerror.TimedOut {
                     p.broken = Some(e.copy())
                     p.one.clear()
                 }
@@ -998,8 +996,8 @@ fn pipe_read(inout p: Pipe, me: Client, key: List[u8], max: usize, dl: time.Dead
             Ok(b)
         }
         Err(e) => {
-            if e.kind == h2.ERR_TIMEOUT { return Err(stream.error_text(stream.TimedOut, e.why)) }
-            let out = stream.error_text(stream.ConnectionReset, e.why)
+            let out = e.to_io()
+            if out.kind == ioerror.TimedOut { return Err(out) }
             p.broken = Some(out.copy())
             st.release()
             p.two.clear()
@@ -1025,7 +1023,7 @@ fn pipe_finish(inout p: Pipe, me: Client, key: List[u8]) uses net, io, clock, th
 
 fn pipe_close(inout p: Pipe, me: Client, key: List[u8], why: str) uses net, io, clock, threads {
     if p.ended || p.broken.is_some() { return }
-    p.broken = Some(stream.error(stream.NotConnected, why))
+    p.broken = Some(ioerror.new(ioerror.NotConnected, why))
     if p.one.len() > 0 {
         p.one[0].close()
         p.one.clear()
@@ -1070,7 +1068,7 @@ fn open_h2(c: h2.Client, req: http.Request, idle: time.Duration, dl0: time.Deadl
 
 /// The request for one attempt over `l`: with `src` started from its beginning, if there is one.
 /// When that fails the connection is given up.
-fn with_body_of(req: http.Request, src: Option[Source], l: Lease) -> Result[http.Request, String] uses io {
+fn with_body_of(req: http.Request, src: Option[Source], l: Lease) -> Result[http.Request, ioerror.Error] uses io {
     match src {
         None => Ok(req)
         Some(x) => {

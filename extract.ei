@@ -44,7 +44,7 @@
 import core.sys
 import std.bytes
 import std.serialization
-import std.stream
+import std.ioerror
 import std.strings
 import std.time
 import std.utf8
@@ -169,7 +169,7 @@ pub fn read_body(req: http.Request, max: usize) -> Result[List[u8], Rejection] u
                     Err(e) => {
                         let msg = e.message.bytes()
                         if has(msg, "too large") { return Err(TooLarge(max)) }
-                        if e.kind == stream.TimedOut { return Err(Failed(408, sys.lit("timed out waiting for the request body"))) }
+                        if e.kind == ioerror.TimedOut { return Err(Failed(408, sys.lit("timed out waiting for the request body"))) }
                         return Err(Failed(400, bytes.concat(sys.lit("the body could not be read: "), msg)))
                     }
                 }

@@ -9,6 +9,7 @@ import core.sys
 import std.bytes
 import std.fd
 import std.io
+import std.ioerror
 import std.net
 import std.stream
 import std.sync
@@ -213,7 +214,7 @@ fn replace_all(s: String, from: String, to: String) -> String {
     out
 }
 
-fn show(r: Result[http.Response, String]) uses io {
+fn show(r: Result[http.Response, ioerror.Error]) uses io {
     match r {
         Ok(x) => {
             let mut t = num(x.status as i64)
@@ -223,13 +224,13 @@ fn show(r: Result[http.Response, String]) uses io {
         }
         Err(e) => {
             let mut t = String.from("error: ")
-            t.append(e)
+            t.append(e.message)
             print(t)
         }
     }
 }
 
-fn show_final(r: Result[http.Response, String], rigs: List[Rig]) uses io {
+fn show_final(r: Result[http.Response, ioerror.Error], rigs: List[Rig]) uses io {
     match r {
         Ok(x) => {
             let mut t = num(x.status as i64)
@@ -243,16 +244,16 @@ fn show_final(r: Result[http.Response, String], rigs: List[Rig]) uses io {
         }
         Err(e) => {
             let mut t = String.from("error: ")
-            t.append(e)
+            t.append(e.message)
             print(t)
         }
     }
 }
 
-fn show_err_only(r: Result[http.Response, String], rigs: List[Rig]) uses io {
+fn show_err_only(r: Result[http.Response, ioerror.Error], rigs: List[Rig]) uses io {
     match r {
         Ok(x) => print(num(x.status as i64))
-        Err(e) => print(masked(e.bytes(), rigs))
+        Err(e) => print(masked(e.message.bytes(), rigs))
     }
 }
 
@@ -469,7 +470,7 @@ fn redirects() uses io, net, clock, threads {
         t.push_str(": ")
         match r {
             Ok(x) => { t.append(sys.to_string(x.body)) }
-            Err(e) => { t.append(e) }
+            Err(e) => { t.append(e.to_string()) }
         }
         print(t)
     }
@@ -587,7 +588,7 @@ fn options() uses io, net, clock, threads {
     show(c2.with_timeout(time.millis(300)).get(url(a, "/slow")))
     show(c2.get(url(a, "/hello")))
     print("-- an address nobody listens on")
-    show(c2.get(lit("http://127.0.0.1:1/")).map_err(|e: String| -> String { String.from("refused") }))
+    show(c2.get(lit("http://127.0.0.1:1/")).map_err(|_e: ioerror.Error| -> ioerror.Error { ioerror.new(ioerror.Other, "refused") }))
     show(c2.get(lit("http://127.0.0.1:99999/")))
     show(c2.get(lit("gopher://x/")))
     print("-- gzip: asked for, decoded, and the length is the plain one")

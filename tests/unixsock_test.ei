@@ -8,6 +8,7 @@ import std.bytes
 import std.fd
 import std.fs
 import std.io
+import std.ioerror
 import std.net
 import std.random
 import std.task
@@ -67,10 +68,10 @@ fn start(srv: server.Server, tok: task.Token) -> Task[server.Stats] uses net, io
     spawn(|| -> server.Stats { srv.serve(h, t).unwrap() })
 }
 
-fn body_of(r: Result[http.Response, String]) -> String {
+fn body_of(r: Result[http.Response, ioerror.Error]) -> String {
     match r {
         Ok(x) => cat("", sys.to_string(bytes.concat(bytes.from_i64(x.status as i64), bytes.concat(lit(" "), x.body))))
-        Err(e) => cat("error: ", e)
+        Err(e) => cat("error: ", e.message)
     }
 }
 
@@ -112,7 +113,7 @@ fn main() uses net, io, clock, threads, fs {
     bigreq.body = big.copy()
     match unixsock.fetch(path, bigreq, dl) {
         Ok(r) => { print(cat("300000 bytes back intact: ", String.from(if bytes.eq(r.body, big) { "yes" } else { "no" }))) }
-        Err(e) => { print(cat("error: ", e)) }
+        Err(e) => { print(cat("error: ", e.message)) }
     }
 
     print("-- keep-alive on one connection")
@@ -136,7 +137,7 @@ fn main() uses net, io, clock, threads, fs {
     let gone = at(d, "/nobody.sock")
     match unixsock.get(gone, "/", dl) {
         Ok(r) => { print("unexpected") }
-        Err(e) => { print(cat("no socket there: ", String.from(if contains(e, "cannot connect") { "cannot connect" } else { "other" }))) }
+        Err(e) => { print(cat("no socket there: ", String.from(if contains(e.to_string(), "cannot connect") { "cannot connect" } else { "other" }))) }
     }
 
     tok.cancel()
@@ -153,7 +154,7 @@ fn main() uses net, io, clock, threads, fs {
     print(cat("left behind: ", String.from(kind_name(path))))
     match unixsock.listen(path, config(), unixsock.options().keep_stale()) {
         Ok(s) => { print("unexpected") }
-        Err(e) => { print(cat("keep_stale refuses: ", String.from(if contains(e, "exists") { "the socket file exists" } else { "other" }))) }
+        Err(e) => { print(cat("keep_stale refuses: ", String.from(if contains(e.to_string(), "exists") { "the socket file exists" } else { "other" }))) }
     }
     let srv2 = unixsock.listen(path, config(), unixsock.options()).unwrap()
     print("stale file replaced")
@@ -164,7 +165,7 @@ fn main() uses net, io, clock, threads, fs {
     print("-- a live server is not displaced")
     match unixsock.listen(path, config(), unixsock.options()) {
         Ok(s) => { print("unexpected") }
-        Err(e) => { print(cat("refused: ", String.from(if contains(e, "in use") { "address in use" } else { "other" }))) }
+        Err(e) => { print(cat("refused: ", String.from(if contains(e.to_string(), "in use") { "address in use" } else { "other" }))) }
     }
     print(body_of(unixsock.get(path, "/_ping", dl)))
     tok2.cancel()
@@ -176,7 +177,7 @@ fn main() uses net, io, clock, threads, fs {
     fs.write(path, lit("precious")).unwrap()
     match unixsock.listen(path, config(), unixsock.options()) {
         Ok(s) => { print("unexpected") }
-        Err(e) => { print(cat("a regular file: ", String.from(if contains(e, "not a socket") { "refused, not a socket" } else { "other" }))) }
+        Err(e) => { print(cat("a regular file: ", String.from(if contains(e.to_string(), "not a socket") { "refused, not a socket" } else { "other" }))) }
     }
     print(cat("remove() leaves it: ", String.from(if unixsock.remove(path) { "removed!" } else { "left" })))
     print(cat("content kept: ", sys.to_string(fs.read(path).unwrap())))
@@ -185,17 +186,17 @@ fn main() uses net, io, clock, threads, fs {
     fs.mkdir_all(sub).unwrap()
     match unixsock.listen(sub, config(), unixsock.options()) {
         Ok(s) => { print("unexpected") }
-        Err(e) => { print(cat("a directory: ", String.from(if contains(e, "not a socket") { "refused, not a socket" } else { "other" }))) }
+        Err(e) => { print(cat("a directory: ", String.from(if contains(e.to_string(), "not a socket") { "refused, not a socket" } else { "other" }))) }
     }
     match unixsock.listen(List.new(), config(), unixsock.options()) {
         Ok(s) => { print("unexpected") }
-        Err(e) => { print(cat("empty path: ", e)) }
+        Err(e) => { print(cat("empty path: ", e.message)) }
     }
     let mut longp = at(d, "/")
     for i in 0..120 { longp.push(120) }
     match unixsock.listen(longp, config(), unixsock.options()) {
         Ok(s) => { print("unexpected") }
-        Err(e) => { print(cat("too long: ", e)) }
+        Err(e) => { print(cat("too long: ", e.message)) }
     }
 
     print("-- permissions")

@@ -45,6 +45,7 @@
 
 import core.sys
 import std.bytes
+import std.ioerror
 import std.net
 import std.random
 import std.sync
@@ -718,7 +719,7 @@ impl Retry {
     /// returned: a final 503 is an `Ok` response, not an error. A retry is not made when the
     /// method may not be repeated, the attempts are used, the budget is empty, `Retry-After`
     /// asks for more than the policy accepts, or the wait would pass `dl`.
-    fn send(self, f: fn(http.Request, time.Deadline) -> Result[http.Response, String], req: http.Request, dl: time.Deadline) -> Result[http.Response, String] uses io, clock {
+    fn send(self, f: fn(http.Request, time.Deadline) -> Result[http.Response, ioerror.Error], req: http.Request, dl: time.Deadline) -> Result[http.Response, ioerror.Error] uses io, clock {
         self.stats.modify(|inout s: RStats| -> () { s.requests += 1 })
         self.deposit()
         let can = self.repeatable(req)
@@ -769,17 +770,17 @@ impl Retry {
             sl(wait)
             attempt += 1
         }
-        Err(String.from("unreachable"))
+        Err(ioerror.new(ioerror.Other, "unreachable"))
     }
 
     /// `send` over `client.fetch` to `a`.
-    fn fetch(self, a: net.Addr, req: http.Request, dl: time.Deadline) -> Result[http.Response, String] uses io, net, clock {
-        self.send(|q: http.Request, d: time.Deadline| -> Result[http.Response, String] { client.fetch(a, q, d) }, req, dl)
+    fn fetch(self, a: net.Addr, req: http.Request, dl: time.Deadline) -> Result[http.Response, ioerror.Error] uses io, net, clock {
+        self.send(|q: http.Request, d: time.Deadline| -> Result[http.Response, ioerror.Error] { client.fetch(a, q, d) }, req, dl)
     }
 
     /// `send` over `client.fetch_host` to `name:port` (each attempt resolves the name again).
-    fn fetch_host(self, name: str, port: i32, req: http.Request, dl: time.Deadline) -> Result[http.Response, String] uses io, net, clock {
-        self.send(|q: http.Request, d: time.Deadline| -> Result[http.Response, String] { client.fetch_host(name, port, q, d) }, req, dl)
+    fn fetch_host(self, name: str, port: i32, req: http.Request, dl: time.Deadline) -> Result[http.Response, ioerror.Error] uses io, net, clock {
+        self.send(|q: http.Request, d: time.Deadline| -> Result[http.Response, ioerror.Error] { client.fetch_host(name, port, q, d) }, req, dl)
     }
 
     /// (requests, retries made, refused for an empty budget, given up for a long `Retry-After`

@@ -39,6 +39,7 @@ import core.sys
 import std.bytes
 import std.atomic
 import std.encoding
+import std.ioerror
 import std.utf8
 import logging
 import std.random
@@ -117,7 +118,7 @@ pub type Ids = { prefix: List[u8], next: atomic.Atomic }
 pub fn ids(prefix: str) -> Ids { Ids(sys.lit(prefix), atomic.new(0)) }
 
 /// Ids with a random 8-byte hex prefix, so ids from different processes don't collide.
-pub fn random_ids() -> Result[Ids, String] uses io {
+pub fn random_ids() -> Result[Ids, ioerror.Error] uses io {
     let b = random.bytes(8)?
     Ok(Ids(encoding.hex(b).bytes(), atomic.new(0)))
 }

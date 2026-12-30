@@ -50,7 +50,7 @@ import std.encoding
 import std.fd
 import std.net
 import std.random
-import std.stream
+import std.ioerror
 import std.sync
 import std.time
 import std.utf8
@@ -414,17 +414,17 @@ impl Conn {
     /// The `Sec-WebSocket-Extensions` the server answered with (empty: none negotiated).
     fn extensions(self) -> List[u8] { self.extensions }
 
-    fn frame(self, fin: bool, opcode: u8, payload: List[u8]) -> Result[(), stream.Error] {
+    fn frame(self, fin: bool, opcode: u8, payload: List[u8]) -> Result[(), ioerror.Error] {
         let key: List[u8] = List.new()
         let wire = encode_frame(fin, opcode, payload, key)
         let d = self.d
-        self.wlock.modify(|inout tl: List[wsext.Tx]| -> Result[(), stream.Error] { d.write(wire) })
+        self.wlock.modify(|inout tl: List[wsext.Tx]| -> Result[(), ioerror.Error] { d.write(wire) })
     }
 
     // a whole data message in one frame, compressed (RSV1) when permessage-deflate is in force and the message is long enough
-    fn message(self, opcode: u8, payload: List[u8]) -> Result[(), stream.Error] {
+    fn message(self, opcode: u8, payload: List[u8]) -> Result[(), ioerror.Error] {
         let d = self.d
-        self.wlock.modify(|inout tl: List[wsext.Tx]| -> Result[(), stream.Error] {
+        self.wlock.modify(|inout tl: List[wsext.Tx]| -> Result[(), ioerror.Error] {
             let mut rsv1 = false
             let mut body = payload.copy()
             match wsext.tx_deflate(inout tl, payload) {
@@ -438,19 +438,19 @@ impl Conn {
         })
     }
 
-    fn send_text(self, s: String) -> Result[(), stream.Error] { self.message(TEXT, s.bytes()) }
+    fn send_text(self, s: String) -> Result[(), ioerror.Error] { self.message(TEXT, s.bytes()) }
 
-    fn send_binary(self, b: List[u8]) -> Result[(), stream.Error] { self.message(BINARY, b) }
+    fn send_binary(self, b: List[u8]) -> Result[(), ioerror.Error] { self.message(BINARY, b) }
 
-    fn ping(self, data: List[u8]) -> Result[(), stream.Error] {
-        if data.len() > 125 { return Err(stream.error(stream.InvalidInput, "a ping carries at most 125 bytes")) }
+    fn ping(self, data: List[u8]) -> Result[(), ioerror.Error] {
+        if data.len() > 125 { return Err(ioerror.new(ioerror.InvalidInput, "a ping carries at most 125 bytes")) }
         self.frame(true, PING, data)
     }
 
     /// Sends a close frame with `code` (1000 normal; see `valid_close_code`) and `reason`. The
     /// connection is over once the peer's close arrives (`recv` returns `Closed`) or `run` returns.
-    fn close(self, code: i32, reason: str) -> Result[(), stream.Error] {
-        if !valid_close_code(code) { return Err(stream.error(stream.InvalidInput, "not a close code an endpoint may send")) }
+    fn close(self, code: i32, reason: str) -> Result[(), ioerror.Error] {
+        if !valid_close_code(code) { return Err(ioerror.new(ioerror.InvalidInput, "not a close code an endpoint may send")) }
         self.frame(true, CLOSE, close_payload(code, sys.lit(reason)))
     }
 
@@ -458,26 +458,26 @@ impl Conn {
     /// (the reply close frame is sent first). Pings are answered, pongs skipped. Err: the wait
     /// timed out, the connection broke, or the peer broke the protocol (the close frame with the
     /// code was sent).
-    fn recv(self) -> Result[Message, stream.Error] uses clock {
+    fn recv(self) -> Result[Message, ioerror.Error] uses clock {
         let me = self
-        self.rs.modify(|inout st: RState| -> Result[Message, stream.Error] { recv_in(me, inout st) })
+        self.rs.modify(|inout st: RState| -> Result[Message, ioerror.Error] { recv_in(me, inout st) })
     }
 }
 
-fn fail_text(c: Conn, inout st: RState, code: i32, why: String) -> stream.Error {
+fn fail_text(c: Conn, inout st: RState, code: i32, why: String) -> ioerror.Error {
     if !st.sent_close {
         st.sent_close = true
         let z = c.frame(true, CLOSE, close_payload(code, why.bytes()))
     }
     st.closed = true
-    stream.error_text(stream.InvalidData, why)
+    ioerror.new(ioerror.InvalidData, why)
 }
 
-fn fail_with(c: Conn, inout st: RState, code: i32, why: str) -> stream.Error { fail_text(c, inout st, code, String.from(why)) }
+fn fail_with(c: Conn, inout st: RState, code: i32, why: str) -> ioerror.Error { fail_text(c, inout st, code, String.from(why)) }
 
 /// The next frame, waiting up to `idle`; a Frame, or the error of the wait (with the close
 /// frame already sent for protocol errors, 1001 for the idle timeout and the server stopping).
-fn next_frame(c: Conn, inout st: RState) -> Result[Frame, stream.Error] uses clock {
+fn next_frame(c: Conn, inout st: RState) -> Result[Frame, ioerror.Error] uses clock {
     let dl = time.after(c.opts.idle)
     while true {
         match st.dec.next() {
@@ -485,19 +485,19 @@ fn next_frame(c: Conn, inout st: RState) -> Result[Frame, stream.Error] uses clo
             Fail(code, why) => { return Err(fail_text(c, inout st, code, why)) }
             NeedMore => {}
         }
-        let mut step: Result[List[u8], stream.Error] = Err(stream.error(stream.TimedOut, "idle"))
+        let mut step: Result[List[u8], ioerror.Error] = Err(ioerror.new(ioerror.TimedOut, "idle"))
         if !dl.expired() { step = c.d.read_by(65536, dl) }
         match step {
             Ok(b) => {
                 if b.len() == 0 {
                     st.closed = true
-                    return Err(stream.error(stream.UnexpectedEof, "the peer closed the connection"))
+                    return Err(ioerror.new(ioerror.UnexpectedEof, "the peer closed the connection"))
                 }
                 st.dec.feed(b)
             }
             Err(e) => {
-                if e.kind == stream.Interrupted && !c.d.is_stopping() { continue }
-                if e.kind == stream.TimedOut || e.kind == stream.Interrupted {
+                if e.kind == ioerror.Interrupted && !c.d.is_stopping() { continue }
+                if e.kind == ioerror.TimedOut || e.kind == ioerror.Interrupted {
                     if !st.sent_close {
                         st.sent_close = true
                         let z = c.frame(true, CLOSE, close_payload(1001, sys.lit("going away")))
@@ -508,11 +508,11 @@ fn next_frame(c: Conn, inout st: RState) -> Result[Frame, stream.Error] uses clo
             }
         }
     }
-    Err(stream.error(stream.Other, "unreachable"))
+    Err(ioerror.new(ioerror.Other, "unreachable"))
 }
 
-fn recv_in(c: Conn, inout st: RState) -> Result[Message, stream.Error] uses clock {
-    if st.closed { return Err(stream.error(stream.BrokenPipe, "the connection is closed")) }
+fn recv_in(c: Conn, inout st: RState) -> Result[Message, ioerror.Error] uses clock {
+    if st.closed { return Err(ioerror.new(ioerror.BrokenPipe, "the connection is closed")) }
     let mut msg: List[u8] = List.new()
     let mut kind: u8 = 255
     let mut comp = false
@@ -572,7 +572,7 @@ fn recv_in(c: Conn, inout st: RState) -> Result[Message, stream.Error] uses cloc
             }
         }
     }
-    Err(stream.error(stream.Other, "unreachable"))
+    Err(ioerror.new(ioerror.Other, "unreachable"))
 }
 
 fn bad(status: i32, why: str) -> http.Response {
@@ -676,8 +676,8 @@ pub type Client = {
 /// How a client over HTTP/2 reaches its extended CONNECT stream: send DATA, read DATA (`Ok(None)` at the
 /// deadline, `Some(empty)` at the end), reset and release the stream.
 pub type H2Io = {
-    send: fn(List[u8], time.Deadline) -> Result[(), String],
-    read: fn(time.Deadline) -> Result[Option[List[u8]], String],
+    send: fn(List[u8], time.Deadline) -> Result[(), ioerror.Error],
+    read: fn(time.Deadline) -> Result[Option[List[u8]], ioerror.Error],
     drop: fn(),
 }
 
@@ -691,18 +691,18 @@ pub fn dial_options() -> DialOptions { DialOptions(false, -1, 32, false, 1677721
 
 /// Connects to `addr`, performs the handshake for `target` (with `protocols` offered) and returns
 /// the connection. Err: no connection, not a 101, or a wrong `Sec-WebSocket-Accept`.
-pub fn dial(addr: net.Addr, target: str, protocols: List[List[u8]], dl: time.Deadline) -> Result[Client, String] uses net, io, clock {
+pub fn dial(addr: net.Addr, target: str, protocols: List[List[u8]], dl: time.Deadline) -> Result[Client, ioerror.Error] uses net, io, clock {
     dial_with(addr, target, protocols, dial_options(), dl)
 }
 
 /// `dial` with `DialOptions` (permessage-deflate).
-pub fn dial_with(addr: net.Addr, target: str, protocols: List[List[u8]], o: DialOptions, dl: time.Deadline) -> Result[Client, String] uses net, io, clock {
+pub fn dial_with(addr: net.Addr, target: str, protocols: List[List[u8]], o: DialOptions, dl: time.Deadline) -> Result[Client, ioerror.Error] uses net, io, clock {
     let c = client.connect(addr, dl)?
     dial_conn_with(c, sys.lit(target), protocols, o, dl)
 }
 
 /// `dial` over `c`, a connection from `client.connect...` (plain or https, no request made yet).
-pub fn dial_conn(conn: client.Conn, target: List[u8], protocols: List[List[u8]], dl: time.Deadline) -> Result[Client, String] uses net, io, clock {
+pub fn dial_conn(conn: client.Conn, target: List[u8], protocols: List[List[u8]], dl: time.Deadline) -> Result[Client, ioerror.Error] uses net, io, clock {
     dial_conn_with(conn, target, protocols, dial_options(), dl)
 }
 
@@ -729,7 +729,7 @@ fn finish_client(tr: transport.Transport, h2s: Option[H2Io], rest: List[u8], pro
 }
 
 /// `dial_conn` with `DialOptions`.
-pub fn dial_conn_with(conn: client.Conn, target: List[u8], protocols: List[List[u8]], o: DialOptions, dl: time.Deadline) -> Result[Client, String] uses net, io, clock {
+pub fn dial_conn_with(conn: client.Conn, target: List[u8], protocols: List[List[u8]], o: DialOptions, dl: time.Deadline) -> Result[Client, ioerror.Error] uses net, io, clock {
     let mut c = conn.copy()
     let raw = random.bytes(16)?
     let key = encoding.base64(raw).bytes()
@@ -744,22 +744,22 @@ pub fn dial_conn_with(conn: client.Conn, target: List[u8], protocols: List[List[
     if resp.status != 101 {
         let mut m = String.from("the server answered ")
         m.append(String.from_int(resp.status as i64))
-        return Err(m)
+        return Err(ioerror.invalid_data(m))
     }
     if !bytes.eq(resp.header("sec-websocket-accept").unwrap_or(List.new()), accept_key(key)) {
-        return Err(String.from("wrong Sec-WebSocket-Accept"))
+        return Err(ioerror.new(ioerror.InvalidData, "wrong Sec-WebSocket-Accept"))
     }
     // bytes the server sent after the 101 are in the client's parser
     let rest = bytes.slice(c.parser.buf, c.parser.pos, c.parser.buf.len())
-    finish_client(c.transport(), None, rest, resp.header("sec-websocket-protocol").unwrap_or(List.new()), wsext.extension_items(resp.headers), o)
+    finish_client(c.transport(), None, rest, resp.header("sec-websocket-protocol").unwrap_or(List.new()), wsext.extension_items(resp.headers), o).map_err(ioerror.invalid_data)
 }
 
 /// WebSocket over HTTP/2 (RFC 8441): opens an extended CONNECT stream on `hc` (an `h2x.Client`; the server must
 /// have `h2.Options.connect_protocol` set, which this waits for in its SETTINGS) for `target`, and returns a
 /// client whose frames travel in the stream's DATA. Err: the server does not allow extended CONNECT, the
 /// stream could not be opened, or the answer is not `200`. The h2 connection stays the caller's (`hc.close()`).
-pub fn dial_h2(hc: h2x.Client, target: str, protocols: List[List[u8]], o: DialOptions, dl: time.Deadline) -> Result[Client, String] uses io, clock {
-    if !hc.conn.wait_connect_protocol(dl) { return Err(String.from("the server does not allow extended CONNECT (RFC 8441)")) }
+pub fn dial_h2(hc: h2x.Client, target: str, protocols: List[List[u8]], o: DialOptions, dl: time.Deadline) -> Result[Client, ioerror.Error] uses io, clock {
+    if !hc.conn.wait_connect_protocol(dl) { return Err(ioerror.new(ioerror.InvalidInput, "the server does not allow extended CONNECT (RFC 8441)")) }
     let mut hs: List[http.Header] = List.new()
     hs.push(http.Header(sys.lit(":method"), sys.lit("CONNECT")))
     hs.push(http.Header(sys.lit(":protocol"), sys.lit("websocket")))
@@ -771,13 +771,13 @@ pub fn dial_h2(hc: h2x.Client, target: str, protocols: List[List[u8]], o: DialOp
     if o.deflate { hs.push(http.Header(sys.lit("sec-websocket-extensions"), wsext.client_offer(o.no_takeover))) }
     let st = match hc.open(hs, false, dl) {
         Ok(x) => x
-        Err(e) => { return Err(e.why) }
+        Err(e) => { return Err(e.to_io()) }
     }
     let head = match st.headers(dl) {
         Ok(x) => x
         Err(e) => {
             st.release()
-            return Err(e.why)
+            return Err(e.to_io())
         }
     }
     let mut status: i64 = 0
@@ -788,7 +788,7 @@ pub fn dial_h2(hc: h2x.Client, target: str, protocols: List[List[u8]], o: DialOp
         st.release()
         let mut m = String.from("the server answered ")
         m.append(String.from_int(status))
-        return Err(m)
+        return Err(ioerror.invalid_data(m))
     }
     let mut ext: List[List[u8]] = List.new()
     for f in head {
@@ -798,18 +798,18 @@ pub fn dial_h2(hc: h2x.Client, target: str, protocols: List[List[u8]], o: DialOp
     }
     let proto = http.find_s(head, "sec-websocket-protocol").unwrap_or(List.new())
     let io = H2Io(
-        |data: List[u8], d: time.Deadline| -> Result[(), String] {
+        |data: List[u8], d: time.Deadline| -> Result[(), ioerror.Error] {
             match st.send(data, false, d) {
                 Ok(z) => { Ok(()) }
-                Err(e) => { Err(e.why) }
+                Err(e) => { Err(e.to_io()) }
             }
         },
-        |d: time.Deadline| -> Result[Option[List[u8]], String] {
+        |d: time.Deadline| -> Result[Option[List[u8]], ioerror.Error] {
             match st.read(65536, d) {
                 Ok(b) => { Ok(Some(b)) }
                 Err(e) => {
                     if e.kind == h2x.ERR_TIMEOUT { return Ok(None) }
-                    Err(e.why)
+                    Err(e.to_io())
                 }
             }
         },
@@ -821,17 +821,17 @@ pub fn dial_h2(hc: h2x.Client, target: str, protocols: List[List[u8]], o: DialOp
         Ok(c) => { Ok(c) }
         Err(e) => {
             st.release()
-            Err(e)
+            Err(ioerror.invalid_data(e))
         }
     }
 }
 
 impl Client {
-    fn send_frame(self, fin: bool, opcode: u8, payload: List[u8], dl: time.Deadline) -> Result[(), String] uses net, io, clock {
+    fn send_frame(self, fin: bool, opcode: u8, payload: List[u8], dl: time.Deadline) -> Result[(), ioerror.Error] uses net, io, clock {
         self.send_wire(encode_frame(fin, opcode, payload, mask_key()), dl)
     }
 
-    fn send_wire(self, wire: List[u8], dl: time.Deadline) -> Result[(), String] uses net, io, clock {
+    fn send_wire(self, wire: List[u8], dl: time.Deadline) -> Result[(), ioerror.Error] uses net, io, clock {
         match self.h2s {
             Some(x) => {
                 let f = x.send
@@ -839,12 +839,12 @@ impl Client {
             }
             None => {}
         }
-        if !self.tr.send_by(wire, dl) { return Err(String.from("send failed")) }
+        if !self.tr.send_by(wire, dl) { return Err(ioerror.new(if dl.expired() { ioerror.TimedOut } else { ioerror.BrokenPipe }, "send failed")) }
         Ok(())
     }
 
     // a whole data message in one frame, compressed (RSV1) when permessage-deflate is in force
-    fn send_message(inout self, opcode: u8, payload: List[u8], dl: time.Deadline) -> Result[(), String] uses net, io, clock {
+    fn send_message(inout self, opcode: u8, payload: List[u8], dl: time.Deadline) -> Result[(), ioerror.Error] uses net, io, clock {
         let mut rsv1 = false
         let mut body = payload.copy()
         match wsext.tx_deflate(inout self.tx, payload) {
@@ -858,25 +858,25 @@ impl Client {
     }
 
     /// A text message (one frame; compressed when permessage-deflate was negotiated).
-    fn send_text(inout self, s: String, dl: time.Deadline) -> Result[(), String] uses net, io, clock { self.send_message(TEXT, s.bytes(), dl) }
+    fn send_text(inout self, s: String, dl: time.Deadline) -> Result[(), ioerror.Error] uses net, io, clock { self.send_message(TEXT, s.bytes(), dl) }
 
     /// A binary message (one frame; compressed when permessage-deflate was negotiated).
-    fn send_binary(inout self, b: List[u8], dl: time.Deadline) -> Result[(), String] uses net, io, clock { self.send_message(BINARY, b, dl) }
+    fn send_binary(inout self, b: List[u8], dl: time.Deadline) -> Result[(), ioerror.Error] uses net, io, clock { self.send_message(BINARY, b, dl) }
 
     /// A text message in two fragments (for tests of fragmentation; never compressed).
-    fn send_text_split(self, a: List[u8], b: List[u8], dl: time.Deadline) -> Result[(), String] uses net, io, clock {
+    fn send_text_split(self, a: List[u8], b: List[u8], dl: time.Deadline) -> Result[(), ioerror.Error] uses net, io, clock {
         self.send_frame(false, TEXT, a, dl)?
         self.send_frame(true, CONTINUATION, b, dl)
     }
 
-    fn ping(self, data: List[u8], dl: time.Deadline) -> Result[(), String] uses net, io, clock { self.send_frame(true, PING, data, dl) }
+    fn ping(self, data: List[u8], dl: time.Deadline) -> Result[(), ioerror.Error] uses net, io, clock { self.send_frame(true, PING, data, dl) }
 
-    fn close(self, code: i32, reason: str, dl: time.Deadline) -> Result[(), String] uses net, io, clock {
+    fn close(self, code: i32, reason: str, dl: time.Deadline) -> Result[(), ioerror.Error] uses net, io, clock {
         self.send_frame(true, CLOSE, close_payload(code, sys.lit(reason)), dl)
     }
 
     // some bytes from the server: None at the deadline, Some(empty) at the end
-    fn read_wire(self, dl: time.Deadline) -> Result[Option[List[u8]], String] uses net, io, clock {
+    fn read_wire(self, dl: time.Deadline) -> Result[Option[List[u8]], ioerror.Error] uses net, io, clock {
         match self.h2s {
             Some(x) => {
                 let f = x.read
@@ -889,29 +889,29 @@ impl Client {
 
     /// The next frame from the server before `dl`, as it is on the wire: a compressed message's frames
     /// have `rsv1` set and their payload still compressed (`recv_message` decodes).
-    fn recv_frame(inout self, dl: time.Deadline) -> Result[Frame, String] uses net, io, clock {
+    fn recv_frame(inout self, dl: time.Deadline) -> Result[Frame, ioerror.Error] uses net, io, clock {
         while true {
             match self.dec.next() {
                 Got(f) => { return Ok(f) }
-                Fail(code, why) => { return Err(why) }
+                Fail(_, why) => { return Err(ioerror.invalid_data(why)) }
                 NeedMore => {}
             }
             match self.read_wire(dl) {
                 Ok(Some(b)) => {
-                    if b.len() == 0 { return Err(String.from("closed")) }
+                    if b.len() == 0 { return Err(ioerror.new(ioerror.UnexpectedEof, "closed")) }
                     self.dec.feed(b)
                 }
-                Ok(None) => { return Err(String.from("timed out")) }
+                Ok(None) => { return Err(ioerror.new(ioerror.TimedOut, "timed out")) }
                 Err(e) => { return Err(e) }
             }
         }
-        Err(String.from("unreachable"))
+        Err(ioerror.new(ioerror.Other, "unreachable"))
     }
 
     /// The next message before `dl`: text or binary (fragments joined, decompressed when RSV1 marks it; a
     /// message over `max_message`, compressed or not, is an Err), or `Closed` when the server closed. A ping
     /// is answered with a pong, a pong skipped.
-    fn recv_message(inout self, dl: time.Deadline) -> Result[Message, String] uses net, io, clock {
+    fn recv_message(inout self, dl: time.Deadline) -> Result[Message, ioerror.Error] uses net, io, clock {
         let mut msg: List[u8] = List.new()
         let mut kind: u8 = 255
         let mut comp = false
@@ -930,30 +930,30 @@ impl Client {
                 return Ok(Closed(code, reason))
             } else {
                 if f.opcode == CONTINUATION {
-                    if kind == 255 { return Err(String.from("a continuation without a message")) }
+                    if kind == 255 { return Err(ioerror.new(ioerror.InvalidData, "a continuation without a message")) }
                 } else {
                     kind = f.opcode
                     comp = f.rsv1
                 }
-                if msg.len() + f.payload.len() > self.max_message + self.max_message / 1000 + 1024 { return Err(String.from("a message over the limit")) }
+                if msg.len() + f.payload.len() > self.max_message + self.max_message / 1000 + 1024 { return Err(ioerror.new(ioerror.InvalidData, "a message over the limit")) }
                 bytes.append(inout msg, f.payload)
                 if f.fin {
                     if comp {
                         match wsext.rx_inflate(inout self.rx, msg) {
                             Some(Ok(plain)) => { msg = plain }
-                            Some(Err(e)) => { return Err(e.message) }
-                            None => { return Err(String.from("RSV1 without permessage-deflate")) }
+                            Some(Err(e)) => { return Err(ioerror.new(ioerror.InvalidData, e.message)) }
+                            None => { return Err(ioerror.new(ioerror.InvalidData, "RSV1 without permessage-deflate")) }
                         }
                     }
                     if kind == TEXT {
-                        if !utf8.valid(msg) { return Err(String.from("a text message that is not UTF-8")) }
+                        if !utf8.valid(msg) { return Err(ioerror.new(ioerror.InvalidData, "a text message that is not UTF-8")) }
                         return Ok(Text(String.from_bytes(msg).unwrap_or(String.from(""))))
                     }
                     return Ok(Binary(msg))
                 }
             }
         }
-        Err(String.from("unreachable"))
+        Err(ioerror.new(ioerror.Other, "unreachable"))
     }
 
     /// Closes the connection: the socket, or an h2 client's stream (the h2 connection is its owner's).

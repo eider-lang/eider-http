@@ -8,7 +8,7 @@ import std.chan
 import std.fd
 import std.io
 import std.net
-import std.stream
+import std.ioerror
 import std.task
 import std.time
 import http
@@ -183,12 +183,12 @@ fn app(seen: chan.Channel[i32]) -> router.Router uses io, clock {
         resp.stream = Some(http.Stream(|d: http.Duplex| -> () {
             let a = d.write(lit("x"))
             match d.read_by(1, time.after_ms(50)) {
-                Err(e) => { if e.kind == stream.TimedOut { print("still there") } }
+                Err(e) => { if e.kind == ioerror.TimedOut { print("still there") } }
                 Ok(b) => { print("read something") }
             }
             let sent = seen.try_send(1)
             match d.read_by(1, time.after(time.seconds(20))) {
-                Err(e) => { if e.kind == stream.BrokenPipe { print("gone") } else { print(e.message) } }
+                Err(e) => { if e.kind == ioerror.BrokenPipe { print("gone") } else { print(e.message) } }
                 Ok(b) => { print("read something") }
             }
             let last = seen.try_send(2)
@@ -218,7 +218,7 @@ fn show_resp(r: http.Response) uses io {
     io.outln(l)
 }
 
-fn show(r: Result[http.Response, String]) uses io {
+fn show(r: Result[http.Response, ioerror.Error]) uses io {
     match r {
         Ok(resp) => show_resp(resp)
         Err(e) => print(e)

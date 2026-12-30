@@ -13,12 +13,12 @@ let c = pool.new()                                            // http:// only; p
     .with_header("Accept", "application/json".bytes())
     .with_cookies(cookiejar.new())
     .with_timeout(time.seconds(10))
-let r = c.get("users/7".bytes())                              // Result[http.Response, String]
+let r = c.get("users/7".bytes())                              // Result[http.Response, ioerror.Error]
 let r2 = c.send(pool.call("POST", "/login".bytes()).with_body("application/json", body).with_timeout(time.seconds(2)))
 ```
 
 A `Client` is cheap to copy and all its copies share one pool (state is behind `sync.Lock`s); hand a copy to every task.
-`Ok(response)` is any status; `Err(text)` is for what could not be done: a URL, a connection, a deadline, a response that
+`Ok(response)` is any status; `Err(e)` (an `ioerror.Error`: `e.kind` is `ioerror.TimedOut` after the deadline) is for what could not be done: a URL, a connection, a deadline, a response that
 does not parse, a refused or endless redirect.
 
 ## Connections

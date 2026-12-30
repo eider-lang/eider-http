@@ -37,6 +37,7 @@ import core.sys
 import std.bytes
 import std.fd
 import std.fs
+import std.ioerror
 import std.net
 import std.random
 import std.time
@@ -68,18 +69,16 @@ pub fn abstract_addr(name: List[u8]) -> net.Addr {
     net.unix(p)
 }
 
-fn has(e: String, what: str) -> bool { bytes.find(e.bytes(), sys.lit(what), 0).is_some() }
-
 /// Whether a server listens at the socket file `path`: a probe connection that is accepted or waits in a full
 /// queue says yes; "connection refused" says no; any other failure is an Err (not ours to judge).
-fn listening(path: List[u8]) -> Result[bool, String] uses net, io {
+fn listening(path: List[u8]) -> Result[bool, ioerror.Error] uses net, io {
     let s = net.socket(net.UNIX, net.STREAM, true)?
     let r = net.connect(s, net.unix(path))
     let z = fd.close(s)
     match r {
         Ok(b) => Ok(true)
         Err(e) => {
-            if has(e, "refused") { return Ok(false) }
+            if e.kind == ioerror.ConnectionRefused { return Ok(false) }
             Err(e)
         }
     }
@@ -87,7 +86,7 @@ fn listening(path: List[u8]) -> Result[bool, String] uses net, io {
 
 /// Makes the path free for `bind`: nothing there, or a stale socket file removed. Err for a live server, for a file that is
 /// not a socket, or for anything it cannot judge.
-fn clear_path(path: List[u8], o: Options) -> Result[(), String] uses net, io, fs {
+fn clear_path(path: List[u8], o: Options) -> Result[(), ioerror.Error] uses net, io, fs {
     let st = match fs.lstat(path) {
         Ok(s) => s
         Err(e) => { return Ok(()) }
@@ -96,15 +95,15 @@ fn clear_path(path: List[u8], o: Options) -> Result[(), String] uses net, io, fs
     m.append(sys.to_string(path))
     if st.kind != fd.SOCKET {
         m.push_str(": the path exists and is not a socket")
-        return Err(m)
+        return Err(ioerror.new(ioerror.InvalidInput, m))
     }
     if !o.remove_stale {
         m.push_str(": the socket file exists")
-        return Err(m)
+        return Err(ioerror.new(ioerror.InvalidInput, m))
     }
     if listening(path)? {
         m.push_str(": address in use (a server is listening)")
-        return Err(m)
+        return Err(ioerror.new(ioerror.InvalidInput, m))
     }
     fs.remove_all(path)?
     Ok(())
@@ -136,8 +135,8 @@ fn path_ok(path: List[u8]) -> Result[List[u8], String] {
 
 /// Binds and listens on the unix socket `path` (see the module comment for stale files and permissions); serve it with
 /// `Server.serve`. `Server.addr()` is the path.
-pub fn listen(path: List[u8], cfg: server.Config, o: Options) -> Result[server.Server, String] uses net, io, clock, fs {
-    let p = path_ok(path)?
+pub fn listen(path: List[u8], cfg: server.Config, o: Options) -> Result[server.Server, ioerror.Error] uses net, io, clock, fs {
+    let p = path_ok(path).map_err(ioerror.invalid_input)?
     clear_path(p, o)?
     match o.mode {
         None => { server.listen(net.unix(p), cfg) }
@@ -159,7 +158,7 @@ pub fn listen(path: List[u8], cfg: server.Config, o: Options) -> Result[server.S
             let inner = fs.join(tmp, sys.lit("s"))
             if inner.len() > 107 {
                 let z = fs.remove_all(tmp)
-                return Err(String.from("unix socket: the path is too long for a socket with a mode (107 bytes minus the temporary directory)"))
+                return Err(ioerror.new(ioerror.InvalidInput, "unix socket: the path is too long for a socket with a mode (107 bytes minus the temporary directory)"))
             }
             let mut srv = match server.listen(net.unix(inner), cfg) {
                 Ok(s) => s
@@ -189,30 +188,30 @@ pub fn listen(path: List[u8], cfg: server.Config, o: Options) -> Result[server.S
 }
 
 /// Listens on the abstract socket `name` (Linux).
-pub fn listen_abstract(name: List[u8], cfg: server.Config) -> Result[server.Server, String] uses net, io {
+pub fn listen_abstract(name: List[u8], cfg: server.Config) -> Result[server.Server, ioerror.Error] uses net, io {
     server.listen(abstract_addr(name), cfg)
 }
 
 /// Connects to the unix socket `path` before `dl`; requests carry `Host: localhost`.
-pub fn connect(path: List[u8], dl: time.Deadline) -> Result[client.Conn, String] uses net, io, clock {
+pub fn connect(path: List[u8], dl: time.Deadline) -> Result[client.Conn, ioerror.Error] uses net, io, clock {
     connect_to(net.unix(path), sys.lit("localhost"), dl)
 }
 
 /// `connect`, with another `Host` header.
-pub fn connect_host(path: List[u8], host: List[u8], dl: time.Deadline) -> Result[client.Conn, String] uses net, io, clock {
+pub fn connect_host(path: List[u8], host: List[u8], dl: time.Deadline) -> Result[client.Conn, ioerror.Error] uses net, io, clock {
     connect_to(net.unix(path), host, dl)
 }
 
 /// Connects to any unix address (`abstract_addr(name)` too).
-pub fn connect_to(a: net.Addr, host: List[u8], dl: time.Deadline) -> Result[client.Conn, String] uses net, io, clock {
-    if a.family != net.UNIX { return Err(String.from("unix socket: not a unix address")) }
+pub fn connect_to(a: net.Addr, host: List[u8], dl: time.Deadline) -> Result[client.Conn, ioerror.Error] uses net, io, clock {
+    if a.family != net.UNIX { return Err(ioerror.new(ioerror.InvalidInput, "unix socket: not a unix address")) }
     let mut c = client.connect(a, dl)?
     c.host = host
     Ok(c)
 }
 
 /// One request to the socket `path` on a new connection, closed afterwards (the Docker CLI's way).
-pub fn fetch(path: List[u8], req: http.Request, dl: time.Deadline) -> Result[http.Response, String] uses net, io, clock {
+pub fn fetch(path: List[u8], req: http.Request, dl: time.Deadline) -> Result[http.Response, ioerror.Error] uses net, io, clock {
     let mut c = connect(path, dl)?
     let mut r = req.copy()
     r.keep_alive = false
@@ -222,16 +221,16 @@ pub fn fetch(path: List[u8], req: http.Request, dl: time.Deadline) -> Result[htt
 }
 
 /// GET `target` from the socket `path` (one-shot).
-pub fn get(path: List[u8], target: str, dl: time.Deadline) -> Result[http.Response, String] uses net, io, clock {
+pub fn get(path: List[u8], target: str, dl: time.Deadline) -> Result[http.Response, ioerror.Error] uses net, io, clock {
     fetch(path, http.request("GET", sys.lit(target)), dl)
 }
 
 /// Starts prior-knowledge HTTP/2 (h2c) on a new connection to the unix socket `path`: the `h2.Client`'s `fetch` sends
 /// `localhost` as the authority. The server must have `Config.h2` set.
-pub fn connect_h2(path: List[u8], opt: h2.Options, dl: time.Deadline) -> Result[h2.Client, String] uses net, io, clock, threads {
+pub fn connect_h2(path: List[u8], opt: h2.Options, dl: time.Deadline) -> Result[h2.Client, ioerror.Error] uses net, io, clock, threads {
     let conn = connect(path, dl)?
     match h2.connect(h2.wire_of_transport(conn.transport()), opt) {
         Ok(c) => Ok(c.with_target("http".bytes(), conn.host.copy()))
-        Err(e) => Err(e.why)
+        Err(e) => Err(e.to_io())
     }
 }

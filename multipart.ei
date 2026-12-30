@@ -63,6 +63,7 @@
 
 import core.sys
 import std.bytes
+import std.ioerror
 import std.stream
 import std.fs
 import std.random
@@ -627,8 +628,8 @@ pub fn from_request(q: http.Request, lim: Limits) -> Result[Form, Error] {
     form(boundary_of(ct)?, lim)
 }
 
-fn io_error(e: stream.Error) -> Error {
-    if e.kind == stream.InvalidData {
+fn io_error(e: ioerror.Error) -> Error {
+    if e.kind == ioerror.InvalidData {
         if bytes.find(e.message.bytes(), sys.lit("too large"), 0).is_some() {
             return Error(TotalTooLarge, e.message.copy())
         }
@@ -782,7 +783,7 @@ impl Collected {
 fn hex_name(n: usize) -> Result[List[u8], Error] uses io {
     match random.bytes(n as i64) {
         Ok(b) => Ok(bytes.hex(b))
-        Err(e) => Err(Error(Io, e.copy()))
+        Err(e) => Err(Error(Io, e.message))
     }
 }
 
@@ -823,20 +824,20 @@ fn collect_into[R: stream.Reader](inout f: Form, inout src: R, cfg: Config, inou
                 if path.len() == 0 {
                     match fs.mkdir_all(cfg.spill_dir) {
                         Ok(z) => {}
-                        Err(e) => { return Err(Error(Io, e.copy())) }
+                        Err(e) => { return Err(Error(Io, e.message)) }
                     }
                     let mut p = fs.join(cfg.spill_dir, sys.lit("mp-"))
                     bytes.append(inout p, hex_name(12)?)
                     match fs.write_mode(p, data, 384) {
                         Ok(z) => {}
-                        Err(e) => { return Err(Error(Io, e.copy())) }
+                        Err(e) => { return Err(Error(Io, e.message)) }
                     }
                     path = p
                     data = List.new()
                 }
                 match fs.append(path, b) {
                     Ok(z) => {}
-                    Err(e) => { return Err(Error(Io, e.copy())) }
+                    Err(e) => { return Err(Error(Io, e.message)) }
                 }
             }
         }

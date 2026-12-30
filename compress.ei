@@ -36,7 +36,7 @@
 //! 415, corrupt, truncated or checksum-failing data is 400. The handler gets the plain body,
 //! `Content-Encoding` removed, `Content-Length` the decoded length, and `Request.ctx`
 //! `content_encoding` the coding that was undone. A streamed request body (`Request.stream`)
-//! is decoded as it is read, under the same limits; a failure is a `stream.Error` of kind
+//! is decoded as it is read, under the same limits; a failure is a `ioerror.Error` of kind
 //! `InvalidData` (or `UnexpectedEof` for a body cut short) whose message starts with `413`,
 //! `415` or `400`.
 //! `http/server` itself decodes the transfer codings (`Transfer-Encoding: gzip, chunked`) with
@@ -54,7 +54,7 @@
 
 import core.sys
 import std.bytes
-import std.stream
+import std.ioerror
 import std.sync
 import std.time
 import compression
@@ -258,8 +258,8 @@ fn encode_response(o: Options, f: codec.Format, resp: http.Response) -> http.Res
     out
 }
 
-fn pieces_error(e: compression.Error) -> stream.Error {
-    stream.error_text(stream.Other, String.from("compress: encoder failed"))
+fn pieces_error(e: compression.Error) -> ioerror.Error {
+    ioerror.new(ioerror.Other, String.from("compress: encoder failed"))
 }
 
 /// A chunked response whose pieces are compressed as the producer sends them.
@@ -269,7 +269,7 @@ fn encode_stream(o: Options, f: codec.Format, flush_each: bool, stm: http.Stream
     let go = |dx: http.Duplex| -> () {
         let enc = sync.lock(codec.encoder(f, level))
         let pass = dx.send
-        let send = |data: List[u8]| -> Result[(), stream.Error] {
+        let send = |data: List[u8]| -> Result[(), ioerror.Error] {
             if data.len() == 0 { return Ok(()) }
             let wire = enc.modify(|inout e: codec.Encoder| -> Result[List[u8], compression.Error] {
                 let mut out: List[u8] = List.new()
@@ -458,16 +458,16 @@ pub fn requests(lim: compression.Limits, h: http.Handler) -> http.Handler {
 
 // ---- a streamed body, decoded as it is read
 
-type Dec = { d: codec.Decoder, pending: List[u8], done: bool, failed: Option[stream.Error], inner: http.Pull }
+type Dec = { d: codec.Decoder, pending: List[u8], done: bool, failed: Option[ioerror.Error], inner: http.Pull }
 
-fn fail_of(f: Failure) -> stream.Error {
+fn fail_of(f: Failure) -> ioerror.Error {
     let mut m = String.from_int(f.status as i64)
     m.push_str(" ")
     m.append(f.message.copy())
-    stream.error_text(stream.InvalidData, m)
+    ioerror.new(ioerror.InvalidData, m)
 }
 
-fn pull_decoded(inout s: Dec, max: usize, dl: time.Deadline) -> Result[List[u8], stream.Error] {
+fn pull_decoded(inout s: Dec, max: usize, dl: time.Deadline) -> Result[List[u8], ioerror.Error] {
     while true {
         if s.pending.len() > 0 {
             let n = if s.pending.len() < max { s.pending.len() } else { max }
@@ -488,7 +488,7 @@ fn pull_decoded(inout s: Dec, max: usize, dl: time.Deadline) -> Result[List[u8],
                 Err(e) => {
                     let fl = from_error(e)
                     let err = match e.kind {
-                        compression.Truncated => stream.error_text(stream.UnexpectedEof, String.from("400 compressed body: cut short"))
+                        compression.Truncated => ioerror.new(ioerror.UnexpectedEof, String.from("400 compressed body: cut short"))
                         _ => fail_of(fl)
                     }
                     s.failed = Some(err)
@@ -504,13 +504,13 @@ fn pull_decoded(inout s: Dec, max: usize, dl: time.Deadline) -> Result[List[u8],
             }
         }
     }
-    Err(stream.error(stream.Other, "unreachable"))
+    Err(ioerror.new(ioerror.Other, "unreachable"))
 }
 
 fn decoding_body(b: http.Body, f: codec.Format, lim: compression.Limits) -> http.Body {
     let st = sync.lock(Dec(codec.decoder(f, lim), List.new(), false, None, b.pull))
-    http.Body(|max: usize, dl: time.Deadline| -> Result[List[u8], stream.Error] {
-        st.modify(|inout s: Dec| -> Result[List[u8], stream.Error] { pull_decoded(inout s, max, dl) })
+    http.Body(|max: usize, dl: time.Deadline| -> Result[List[u8], ioerror.Error] {
+        st.modify(|inout s: Dec| -> Result[List[u8], ioerror.Error] { pull_decoded(inout s, max, dl) })
     })
 }
 

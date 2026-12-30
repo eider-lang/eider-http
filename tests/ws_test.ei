@@ -7,6 +7,7 @@ import std.bytes
 import std.encoding
 import std.fd
 import std.io
+import std.ioerror
 import std.net
 import std.stream
 import std.task
@@ -225,12 +226,12 @@ fn app() -> router.Router uses io, clock {
     r
 }
 
-fn expect_frame(c: ws.Client, dl: time.Deadline) -> Result[ws.Frame, String] uses net, io, clock {
+fn expect_frame(c: ws.Client, dl: time.Deadline) -> Result[ws.Frame, ioerror.Error] uses net, io, clock {
     let mut cc = c.copy()
     cc.recv_frame(dl)
 }
 
-fn show_frame(label: str, r: Result[ws.Frame, String]) uses io {
+fn show_frame(label: str, r: Result[ws.Frame, ioerror.Error]) uses io {
     match r {
         Ok(f) => {
             let mut l = lit(label)
@@ -240,7 +241,7 @@ fn show_frame(label: str, r: Result[ws.Frame, String]) uses io {
             bytes.append(inout l, f.payload)
             io.outln(l)
         }
-        Err(e) => print(cat(label, cat(" error: ", e)))
+        Err(e) => print(cat(label, cat(" error: ", e.message)))
     }
 }
 
@@ -287,7 +288,7 @@ fn main() uses io, net, clock, threads {
     c.send_frame(false, ws.CONTINUATION, chunk, dl).unwrap()
     match c.recv_frame(dl) {
         Ok(f) => print(close_text(f))
-        Err(e) => print(cat("error: ", e))
+        Err(e) => print(cat("error: ", e.message))
     }
     c.drop_connection()
 
@@ -297,7 +298,7 @@ fn main() uses io, net, clock, threads {
     c2.close(1000, "bye", dl).unwrap()
     match c2.recv_frame(dl) {
         Ok(f) => print(close_text(f))
-        Err(e) => print(cat("error: ", e))
+        Err(e) => print(cat("error: ", e.message))
     }
     c2.drop_connection()
 
@@ -319,7 +320,7 @@ fn main() uses io, net, clock, threads {
         net.send_all(cv.tr.fd, wire).unwrap()
         match cv.recv_frame(dl) {
             Ok(f) => print(close_text(f))
-            Err(e) => print(cat("error: ", e))
+            Err(e) => print(cat("error: ", e.message))
         }
         cv.drop_connection()
     }

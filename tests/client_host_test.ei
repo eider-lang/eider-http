@@ -6,6 +6,7 @@
 import core.sys
 import std.bytes
 import std.io
+import std.ioerror
 import std.net
 import std.task
 import std.time
@@ -28,7 +29,7 @@ fn main() uses io, net, clock, threads {
     let th = spawn(|| -> server.Stats { srv.serve(h, t).unwrap() })
     let port = srv.port()
     let dl = time.after_ms(20000)
-    let shown = |label: str, x: Result[http.Response, String]| -> () {
+    let shown = |label: str, x: Result[http.Response, ioerror.Error]| -> () {
         match x {
             Ok(resp) => {
                 let mut l = lit(label)
@@ -39,7 +40,7 @@ fn main() uses io, net, clock, threads {
             Err(e) => {
                 let mut l = lit(label)
                 bytes.append(inout l, lit(": error: "))
-                bytes.append(inout l, e.bytes())
+                bytes.append(inout l, e.message.bytes())
                 io.outln(l)
             }
         }
@@ -94,7 +95,7 @@ fn main() uses io, net, clock, threads {
             Err(e) => {
                 let mut l = lit(label)
                 bytes.append(inout l, lit(": "))
-                bytes.append(inout l, e.bytes())
+                bytes.append(inout l, e.to_string().bytes())
                 io.outln(l)
             }
         }

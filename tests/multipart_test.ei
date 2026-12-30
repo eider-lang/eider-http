@@ -9,6 +9,7 @@ import std.fs
 import std.io
 import std.net
 import std.random
+import std.ioerror
 import std.stream
 import std.strings
 import std.task
@@ -78,7 +79,7 @@ type Chunker = { data: List[u8], pos: usize, sizes: List[usize], idx: usize }
 fn chunker(data: List[u8], sizes: List[usize]) -> Chunker { Chunker(data, 0, sizes, 0) }
 
 impl stream.Reader for Chunker {
-    fn read(inout self, max: usize) -> Result[List[u8], stream.Error] uses io {
+    fn read(inout self, max: usize) -> Result[List[u8], ioerror.Error] uses io {
         if self.pos >= self.data.len() { return Ok(List.new()) }
         let mut n = self.sizes[self.idx % self.sizes.len()]
         self.idx += 1
@@ -90,7 +91,7 @@ impl stream.Reader for Chunker {
         Ok(out)
     }
 
-    fn read_by(inout self, max: usize, dl: time.Deadline) -> Result[List[u8], stream.Error] uses io, clock { self.read(max) }
+    fn read_by(inout self, max: usize, dl: time.Deadline) -> Result[List[u8], ioerror.Error] uses io, clock { self.read(max) }
 }
 
 /// What a parse of `body` gives, as text: one line per part, or the error's kind and status.

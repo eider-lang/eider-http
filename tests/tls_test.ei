@@ -12,6 +12,7 @@ import std.bytes
 import std.fs
 import std.io
 import std.net
+import std.ioerror
 import std.stream
 import std.sync
 import std.task
@@ -132,7 +133,7 @@ fn trust(root: str) -> secure.ClientTls uses fs {
 
 fn loopback() -> net.Addr { net.ipv4(127, 0, 0, 1, 0) }
 
-fn show(r: Result[http.Response, String]) -> String {
+fn show(r: Result[http.Response, ioerror.Error]) -> String {
     match r {
         Ok(x) => {
             let mut t = String.from_int(x.status as i64)
@@ -140,11 +141,11 @@ fn show(r: Result[http.Response, String]) -> String {
             t.append(sys.to_string(x.body))
             t
         }
-        Err(e) => cat("error: ", e)
+        Err(e) => cat("error: ", e.message)
     }
 }
 
-fn get(c: client.Conn, target: str, dl: time.Deadline) -> Result[http.Response, String] uses net, io, clock {
+fn get(c: client.Conn, target: str, dl: time.Deadline) -> Result[http.Response, ioerror.Error] uses net, io, clock {
     // one-shot: Connection: close, and the connection is closed afterwards
     let mut cc = c.copy()
     let mut q = http.request("GET", lit(target))
@@ -220,23 +221,23 @@ fn wss() uses io, net, clock, threads, fs {
     c.send_text(String.from("héllo over tls"), dl).unwrap()
     match c.recv_frame(dl) {
         Ok(f) => print(sys.to_string(f.payload))
-        Err(e) => print(cat("error: ", e))
+        Err(e) => print(cat("error: ", e.message))
     }
     let big = pattern(60000)
     c.send_binary(big, dl).unwrap()
     match c.recv_frame(dl) {
         Ok(f) => print(sum(f.payload) == sum(pattern(60000)))
-        Err(e) => print(cat("error: ", e))
+        Err(e) => print(cat("error: ", e.message))
     }
     c.ping(lit("p"), dl).unwrap()
     match c.recv_frame(dl) {
         Ok(f) => print(f.opcode as i64)
-        Err(e) => print(cat("error: ", e))
+        Err(e) => print(cat("error: ", e.message))
     }
     c.close(1000, "bye", dl).unwrap()
     match c.recv_frame(dl) {
         Ok(f) => print(f.opcode as i64)
-        Err(e) => print(cat("error: ", e))
+        Err(e) => print(cat("error: ", e.message))
     }
     c.drop_connection()
     // the same URL scheme over plain TCP is refused by a TLS server: no 101 ever
@@ -252,17 +253,17 @@ fn refusals() uses io, net, clock, threads, fs {
     let rig = start(tls_config(ed()), net.ipv4(0, 0, 0, 0, 0))
     let good = trust("tests/pki/root.pem")
     // 127.0.0.2 reaches the same server but is not in the certificate
-    print(show(secure.connect_host("127.0.0.2", rig.port, good, dl).and_then(|c: client.Conn| -> Result[http.Response, String] { get(c, "/hello", dl) })))
-    print(show(secure.connect_host("127.0.0.1", rig.port, trust("tests/pki/other-root.pem"), dl).and_then(|c: client.Conn| -> Result[http.Response, String] { get(c, "/hello", dl) })))
+    print(show(secure.connect_host("127.0.0.2", rig.port, good, dl).and_then(|c: client.Conn| -> Result[http.Response, ioerror.Error] { get(c, "/hello", dl) })))
+    print(show(secure.connect_host("127.0.0.1", rig.port, trust("tests/pki/other-root.pem"), dl).and_then(|c: client.Conn| -> Result[http.Response, ioerror.Error] { get(c, "/hello", dl) })))
     // the host name check is on the name: localhost is in the certificate
-    print(show(secure.connect_host("localhost", rig.port, good, dl).and_then(|c: client.Conn| -> Result[http.Response, String] { get(c, "/hello", dl) })))
+    print(show(secure.connect_host("localhost", rig.port, good, dl).and_then(|c: client.Conn| -> Result[http.Response, ioerror.Error] { get(c, "/hello", dl) })))
     // verification off (tests only): the wrong name and no roots at all are accepted
     let insecure = secure.client_insecure_skip_verify_for_tests()
-    print(show(secure.connect_host("127.0.0.2", rig.port, insecure, dl).and_then(|c: client.Conn| -> Result[http.Response, String] { get(c, "/hello", dl) })))
+    print(show(secure.connect_host("127.0.0.2", rig.port, insecure, dl).and_then(|c: client.Conn| -> Result[http.Response, ioerror.Error] { get(c, "/hello", dl) })))
     let s1 = stop(rig)
     print(cat("tls failed: ", num(s1.tls_failed)))
     let old = start(tls_config(secure.server_from_files(String.from("tests/pki/expired.pem"), String.from("tests/pki/expired.key")).unwrap()), loopback())
-    print(show(secure.connect_host("127.0.0.1", old.port, good, dl).and_then(|c: client.Conn| -> Result[http.Response, String] { get(c, "/hello", dl) })))
+    print(show(secure.connect_host("127.0.0.1", old.port, good, dl).and_then(|c: client.Conn| -> Result[http.Response, ioerror.Error] { get(c, "/hello", dl) })))
     let s2 = stop(old)
     print(cat("tls failed: ", num(s2.tls_failed)))
     // a plain client against a TLS port, and a TLS client against a plain port
@@ -271,14 +272,14 @@ fn refusals() uses io, net, clock, threads, fs {
     let mut pc = client.connect(a, dl).unwrap()
     print(cat("plain client to https: ", status_text(pc.request(http.request("GET", lit("/hello")), time.after_ms(3000)))))
     let plain = start(server.config(), loopback())
-    print(cat("https client to plain: ", status_text(secure.connect_host("127.0.0.1", plain.port, good, time.after_ms(3000)).and_then(|c: client.Conn| -> Result[http.Response, String] { get(c, "/hello", dl) }))))
+    print(cat("https client to plain: ", status_text(secure.connect_host("127.0.0.1", plain.port, good, time.after_ms(3000)).and_then(|c: client.Conn| -> Result[http.Response, ioerror.Error] { get(c, "/hello", dl) }))))
     let s3 = stop(tlsrig)
     print(cat("tls failed: ", num(s3.tls_failed)))
     let s4 = stop(plain)
     print(cat("plain requests: ", num(s4.requests)))
 }
 
-fn status_text(r: Result[http.Response, String]) -> String {
+fn status_text(r: Result[http.Response, ioerror.Error]) -> String {
     match r {
         Ok(x) => num(x.status as i64)
         Err(e) => String.from("error")
@@ -292,12 +293,12 @@ fn client_certs() uses io, net, clock, threads, fs {
     let id = config.identity_from_files(String.from("tests/pki/client.pem"), String.from("tests/pki/client.key")).unwrap()
     let good = trust("tests/pki/root.pem")
     let required = start(tls_config(ed().with_client_auth_pem(root, true).unwrap()), loopback())
-    print(cat("required, none sent: ", status_text(secure.connect_host("127.0.0.1", required.port, good, dl).and_then(|c: client.Conn| -> Result[http.Response, String] { get(c, "/info", dl) }))))
-    print(cat("required, sent: ", show(secure.connect_host("127.0.0.1", required.port, good.with_identity(id), dl).and_then(|c: client.Conn| -> Result[http.Response, String] { get(c, "/info", dl) }))))
+    print(cat("required, none sent: ", status_text(secure.connect_host("127.0.0.1", required.port, good, dl).and_then(|c: client.Conn| -> Result[http.Response, ioerror.Error] { get(c, "/info", dl) }))))
+    print(cat("required, sent: ", show(secure.connect_host("127.0.0.1", required.port, good.with_identity(id), dl).and_then(|c: client.Conn| -> Result[http.Response, ioerror.Error] { get(c, "/info", dl) }))))
     let s1 = stop(required)
     print(cat("tls failed: ", num(s1.tls_failed)))
     let asked = start(tls_config(ed().with_client_auth_pem(root, false).unwrap()), loopback())
-    print(cat("requested, none sent: ", show(secure.connect_host("127.0.0.1", asked.port, good, dl).and_then(|c: client.Conn| -> Result[http.Response, String] { get(c, "/info", dl) }))))
+    print(cat("requested, none sent: ", show(secure.connect_host("127.0.0.1", asked.port, good, dl).and_then(|c: client.Conn| -> Result[http.Response, ioerror.Error] { get(c, "/info", dl) }))))
     let s2 = stop(asked)
     print(cat("tls failed: ", num(s2.tls_failed)))
 }
@@ -359,7 +360,7 @@ fn watch(f: stream.Fd, ms: i64) -> String uses io, clock {
                 }
             }
             Err(e) => {
-                if e.kind != stream.TimedOut { state = String.from("closed") }
+                if e.kind != ioerror.TimedOut { state = String.from("closed") }
                 going = false
             }
         }
@@ -379,7 +380,7 @@ fn hostile() uses io, net, clock, threads, fs {
     // a stalled handshake holds the only worker for the deadline and not longer
     let stall = raw(rig.port)
     print(cat("stalled, 100 ms: ", watch(stall, 100)))
-    let started = secure.connect_host("127.0.0.1", rig.port, good, dl).and_then(|c: client.Conn| -> Result[http.Response, String] { get(c, "/hello", dl) })
+    let started = secure.connect_host("127.0.0.1", rig.port, good, dl).and_then(|c: client.Conn| -> Result[http.Response, ioerror.Error] { get(c, "/hello", dl) })
     print(cat("a client behind it: ", show(started)))
     print(cat("stalled, after: ", watch(stall, 100)))
     // a partial record header, then nothing
@@ -429,7 +430,7 @@ fn hostile() uses io, net, clock, threads, fs {
     print(sys.to_string(bytes.slice(head, 0, 12)))
     tr.close_now()
     // the server is still fine and every failed handshake was counted
-    print(show(secure.connect_host("127.0.0.1", rig.port, good, dl).and_then(|c2: client.Conn| -> Result[http.Response, String] { get(c2, "/hello", dl) })))
+    print(show(secure.connect_host("127.0.0.1", rig.port, good, dl).and_then(|c2: client.Conn| -> Result[http.Response, ioerror.Error] { get(c2, "/hello", dl) })))
     let s = stop(rig)
     print(cat("tls failed: ", num(s.tls_failed)))
     print(cat("requests: ", num(s.requests)))
@@ -445,7 +446,7 @@ fn hostile() uses io, net, clock, threads, fs {
     print(cat("second: ", watch(b, 100)))
     print(cat("first, later: ", watch(a, 2000)))
     print(cat("second, later: ", watch(b, 2000)))
-    print(show(secure.connect_host("127.0.0.1", rig2.port, good, dl).and_then(|c2: client.Conn| -> Result[http.Response, String] { get(c2, "/hello", dl) })))
+    print(show(secure.connect_host("127.0.0.1", rig2.port, good, dl).and_then(|c2: client.Conn| -> Result[http.Response, ioerror.Error] { get(c2, "/hello", dl) })))
     let s2 = stop(rig2)
     print(cat("tls failed: ", num(s2.tls_failed)))
 }
@@ -547,7 +548,7 @@ fn transport_details() uses io, net, clock, threads, fs {
     match tr.read_by(100, dl) {
         Ok(Some(b)) => print(cat("after the stop: end of stream, bytes ", num(b.len() as i64)))
         Ok(None) => print("after the stop: still open")
-        Err(e) => print(cat("after the stop: ", e))
+        Err(e) => print(cat("after the stop: ", e.message))
     }
     c3.close()
     print(cat("connections: ", num(s.connections)))

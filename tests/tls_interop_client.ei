@@ -64,7 +64,7 @@ fn main() uses io, net, clock, fs {
     let mut c = match secure.connect_url(url.bytes(), tls, dl) {
         Ok(c) => c
         Err(e) => {
-            print(cat_err(e))
+            print(cat_err(e.to_string()))
             env.exit(2)
             return
         }
@@ -85,7 +85,7 @@ fn main() uses io, net, clock, fs {
             print(utf8.lossy(bytes.slice(r.body, 0, n)))
         }
         Err(e) => {
-            print(cat_err(e))
+            print(cat_err(e.to_string()))
             env.exit(2)
         }
     }

@@ -43,6 +43,7 @@
 import core.sys
 import std.bytes
 import std.fd
+import std.ioerror
 import std.net
 import std.time
 import http
@@ -554,11 +555,11 @@ pub fn encode_v2(h: Header, with_crc: bool) -> Result[List[u8], String] {
 /// Dials `a` and writes `hdr` (from `encode_v1` or `encode_v2`) before anything else: a client for a
 /// server or a proxy that expects the PROXY protocol. The header is sent on this connection only, not on a
 /// reconnect after the server closed it.
-pub fn connect(a: net.Addr, hdr: List[u8], dl: time.Deadline) -> Result[client.Conn, String] uses net, io, clock {
+pub fn connect(a: net.Addr, hdr: List[u8], dl: time.Deadline) -> Result[client.Conn, ioerror.Error] uses net, io, clock {
     let c = client.connect(a, dl)?
     if !sock.send_by(c.fd, hdr, dl) {
         fd.close(c.fd)
-        return Err(String.from("proxy protocol: could not send the header"))
+        return Err(ioerror.new(ioerror.BrokenPipe, "proxy protocol: could not send the header"))
     }
     Ok(c)
 }
@@ -699,11 +700,11 @@ fn read_header(c: i32, o: Options) -> Read uses net, io, clock {
                 if last == 0 { return Plain }
                 return Bad(String.from("proxy protocol: the header did not arrive in time"))
             }
-            Err(e) => { return Bad(e) }
+            Err(e) => { return Bad(e.message) }
         }
         let buf = match net.peek(c, want) {
             Ok(b) => b
-            Err(e) => { return Bad(e) }
+            Err(e) => { return Bad(e.message) }
         }
         if buf.len() == 0 { return Bad(String.from("proxy protocol: the connection closed before a header")) }
         match decode(buf, o.max_v2, o.verify_crc) {
@@ -717,7 +718,7 @@ fn read_header(c: i32, o: Options) -> Read uses net, io, clock {
                             left -= b.len()
                         }
                         Ok(None) => {}
-                        Err(e) => { return Bad(e) }
+                        Err(e) => { return Bad(e.message) }
                     }
                 }
                 return Got(h)

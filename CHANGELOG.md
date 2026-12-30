@@ -3,6 +3,17 @@
 eider-http's versions (semver). Before 1.0 the MAJOR.MINOR is the Eider toolchain's it goes
 with (`eider` in eider.toml), the PATCH its own.
 
+## Unreleased
+
+- **Breaking, for Eider 0.12: what goes over the network or to files fails with an `ioerror.Error`** (std.ioerror: `kind`, `message`,
+  `code`) in place of a String: the clients (`http/client`, `http/pool`, `http/secure`, `http/unixsock`, `http/ws`, `Retry`), the servers,
+  static files and the functions of a `transport.Secure`, `Acceptor` and `Connector`. A deadline is `ioerror.TimedOut`, a refused
+  connection `ioerror.ConnectionRefused`, a bad URL `ioerror.InvalidInput`, an answer that is not HTTP `ioerror.InvalidData`:
+  `Err(e) => if e.kind == ioerror.TimedOut { .. }`. The text is `e.message`, and `print(e)` shows it. Parsers that touch neither
+  still fail with a String. `stream.Error` and its kinds are `ioerror.Error` and `ioerror.<kind>`.
+- `h2.Error.to_io()` gives an HTTP/2 error as an `ioerror.Error`.
+
+
 ## 0.11.1
 
 - **New address: `https://github.com/eider-lang/eider-http.git`** (it was under `klxdev`; eider-lang#314). A package is known by its address, so change

@@ -692,7 +692,7 @@ proxy.
 (case-insensitive; `identity` is nothing) before the handler: 415 for another coding or a list of
 two, 413 for a bomb (`TooLarge`, `RatioExceeded`), 400 for corrupt, truncated or checksum-failing
 data. The handler gets the plain body, no `Content-Encoding`, the decoded `Content-Length` and
-`ctx["content_encoding"]`. A streamed request body is decoded as it is read (errors are `stream.Error`s
+`ctx["content_encoding"]`. A streamed request body is decoded as it is read (errors are `ioerror.Error`s
 whose text starts with the status). `http/server` does the same for `Transfer-Encoding: gzip,
 chunked` before the handler (`Config.decode_max`; the parser still answers 501 for any other
 coding and 400 for a final coding that is not chunked).

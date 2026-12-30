@@ -60,7 +60,7 @@ import std.bytes
 import std.fd
 import std.net
 import std.poll
-import std.stream
+import std.ioerror
 import std.time
 import std.task
 import std.chan
@@ -150,8 +150,8 @@ type Sig = { flag: atomic.Atomic, pk: sync.Parker }
 pub type Server = { ls: i32, addr: net.Addr, cfg: Config, sh: Hub }
 
 /// Binds and listens on `a` (port 0: any free port; `addr()` says which).
-pub fn listen(a: net.Addr, cfg: Config) -> Result[Server, String] uses net, io {
-    if cfg.workers == 0 || cfg.queue == 0 { return Err(String.from("server: workers and queue must be at least 1")) }
+pub fn listen(a: net.Addr, cfg: Config) -> Result[Server, ioerror.Error] uses net, io {
+    if cfg.workers == 0 || cfg.queue == 0 { return Err(ioerror.new(ioerror.InvalidInput, "server: workers and queue must be at least 1")) }
     let ls = net.listener(a, true)?
     match net.local_addr(ls) {
         Ok(la) => Ok(Server(ls, la, cfg, Hub(sync.lock(Shared(Stats(0, 0, 0, 0, 0, 0, 0))), live())))
@@ -252,7 +252,7 @@ impl Server {
     /// Serves connections with `h` until `tok` is cancelled (or expires), then shuts down
     /// gracefully (see the module comment) and returns the counts. Closes the listener.
     /// Err only when the server can't start (no poller, waker or threads).
-    fn serve(self, h: http.Handler, tok: task.Token) -> Result[Stats, String] uses net, io, clock, threads {
+    fn serve(self, h: http.Handler, tok: task.Token) -> Result[Stats, ioerror.Error] uses net, io, clock, threads {
         let cfg = self.cfg
         let ls = self.ls
         let stop = match poll.waker() {
@@ -476,20 +476,20 @@ fn earlier(a: time.Deadline, b: time.Deadline) -> time.Deadline {
 /// The next bytes of a streamed request body, at most `max`, waiting for the client no longer
 /// than `dl` and `read_timeout` (empty: the body is complete). Holds the connection's parser
 /// (`l`); reads the socket when the parser has nothing to give.
-fn pull_once(inout l: Link, max: usize, dl: time.Deadline, t: transport.Transport, sig: Sig, cfg: Config) -> Result[List[u8], stream.Error] uses net, io, clock {
+fn pull_once(inout l: Link, max: usize, dl: time.Deadline, t: transport.Transport, sig: Sig, cfg: Config) -> Result[List[u8], ioerror.Error] uses net, io, clock {
     let limit = earlier(dl, time.after(cfg.read_timeout))
     while true {
         match l.parser.body_next(max) {
             parse.Data(b) => { return Ok(b) }
             parse.End => { return Ok(List.new()) }
             parse.Broken(st, why) => {
-                return Err(stream.error_text(stream.InvalidData, sys.to_string(why)))
+                return Err(ioerror.new(ioerror.InvalidData, sys.to_string(why)))
             }
             parse.Wait => {
                 if l.parser.wants_continue() {
                     l.parser.continue_sent()
                     let cont = sys.lit("HTTP/1.1 100 Continue\r\n\r\n")
-                    if !t.send_by(cont, time.after(cfg.write_timeout)) { return Err(stream.error(stream.BrokenPipe, "the client went away")) }
+                    if !t.send_by(cont, time.after(cfg.write_timeout)) { return Err(ioerror.new(ioerror.BrokenPipe, "the client went away")) }
                 }
                 match wait_conn(t, sig, limit) {
                     Readable => {
@@ -497,28 +497,28 @@ fn pull_once(inout l: Link, max: usize, dl: time.Deadline, t: transport.Transpor
                             Ok(Some(b)) => {
                                 if b.len() == 0 {
                                     let z = l.parser.eof()
-                                    return Err(stream.error(stream.UnexpectedEof, "the client closed the connection before the end of the body"))
+                                    return Err(ioerror.new(ioerror.UnexpectedEof, "the client closed the connection before the end of the body"))
                                 }
                                 l.parser.feed(b)
                             }
                             Ok(None) => {}
-                            Err(e) => { return Err(stream.error_text(stream.Other, e)) }
+                            Err(e) => { return Err(e) }
                         }
                     }
-                    TimedOut => { return Err(stream.error(stream.TimedOut, "timed out waiting for the request body")) }
+                    TimedOut => { return Err(ioerror.new(ioerror.TimedOut, "timed out waiting for the request body")) }
                     // the server is stopping: the body already on its way is still read
                     Stopped => {}
-                    Failed => { return Err(stream.error(stream.Other, "poll failed")) }
+                    Failed => { return Err(ioerror.new(ioerror.Other, "poll failed")) }
                 }
             }
         }
     }
-    Err(stream.error(stream.Other, "unreachable"))
+    Err(ioerror.new(ioerror.Other, "unreachable"))
 }
 
 fn body_pull(link: sync.Lock[Link], t: transport.Transport, sig: Sig, cfg: Config) -> http.Pull uses net, io, clock {
-    |max: usize, dl: time.Deadline| -> Result[List[u8], stream.Error] {
-        link.modify(|inout l: Link| -> Result[List[u8], stream.Error] { pull_once(inout l, max, dl, t, sig, cfg) })
+    |max: usize, dl: time.Deadline| -> Result[List[u8], ioerror.Error] {
+        link.modify(|inout l: Link| -> Result[List[u8], ioerror.Error] { pull_once(inout l, max, dl, t, sig, cfg) })
     }
 }
 
@@ -537,11 +537,11 @@ fn drain_body(link: sync.Lock[Link], t: transport.Transport, sig: Sig, cfg: Conf
     })
 }
 
-fn closed_err() -> stream.Error { stream.error(stream.BrokenPipe, "the connection is closed") }
+fn closed_err() -> ioerror.Error { ioerror.new(ioerror.BrokenPipe, "the connection is closed") }
 
 /// Waits until `dl` or until the client has closed its end while a response is streamed to it.
 /// What it sent meanwhile (its next request) stays queued.
-fn until_gone(t: transport.Transport, sig: Sig, dl: time.Deadline) -> stream.Error uses net, io, clock {
+fn until_gone(t: transport.Transport, sig: Sig, dl: time.Deadline) -> ioerror.Error uses net, io, clock {
     while true {
         match fd.wait_ready_or_unpark(t.fd, fd.READY_READ, sig.pk, dl) {
             Ok(fd.FdReady) => {
@@ -550,12 +550,12 @@ fn until_gone(t: transport.Transport, sig: Sig, dl: time.Deadline) -> stream.Err
                     Err(e) => { return closed_err() }
                 }
                 // the next request is waiting, so the descriptor stays ready: look now and then
-                if dl.expired() { return stream.error(stream.TimedOut, "timed out") }
+                if dl.expired() { return ioerror.new(ioerror.TimedOut, "timed out") }
                 time.sleep_ms(20)
             }
-            Ok(fd.Unparked) => { return stream.error(stream.Interrupted, "the server is stopping") }
-            Ok(fd.DeadlinePassed) => { return stream.error(stream.TimedOut, "timed out") }
-            Err(e) => { return stream.error(stream.Other, "poll failed") }
+            Ok(fd.Unparked) => { return ioerror.new(ioerror.Interrupted, "the server is stopping") }
+            Ok(fd.DeadlinePassed) => { return ioerror.new(ioerror.TimedOut, "timed out") }
+            Err(e) => { return ioerror.new(ioerror.Other, "poll failed") }
         }
     }
     closed_err()
@@ -628,7 +628,7 @@ fn run_stream(t: transport.Transport, sig: Sig, resp: http.Response, stm: http.S
     let pending = sync.lock(left)
     let raw = stm.raw
     let sent_so_far = sync.lock(0 as u64)
-    let recv = |max: usize, dl: time.Deadline| -> Result[List[u8], stream.Error] {
+    let recv = |max: usize, dl: time.Deadline| -> Result[List[u8], ioerror.Error] {
         if !raw { return Err(until_gone(t, sig, dl)) }
         let early = pending.modify(|inout b: List[u8]| -> List[u8] {
             if b.len() == 0 { return List.new() }
@@ -644,19 +644,19 @@ fn run_stream(t: transport.Transport, sig: Sig, resp: http.Response, stm: http.S
                     match t.try_recv(max as i64) {
                         Ok(Some(b)) => { return Ok(b) }
                         Ok(None) => {}
-                        Err(e) => { return Err(stream.error_text(stream.Other, e)) }
+                        Err(e) => { return Err(e) }
                     }
                 }
-                TimedOut => { return Err(stream.error(stream.TimedOut, "timed out")) }
+                TimedOut => { return Err(ioerror.new(ioerror.TimedOut, "timed out")) }
                 Stopped => {
-                    return Err(stream.error(stream.Interrupted, "the server is stopping"))
+                    return Err(ioerror.new(ioerror.Interrupted, "the server is stopping"))
                 }
-                Failed => { return Err(stream.error(stream.Other, "poll failed")) }
+                Failed => { return Err(ioerror.new(ioerror.Other, "poll failed")) }
             }
         }
         Err(closed_err())
     }
-    let send = |data: List[u8]| -> Result[(), stream.Error] {
+    let send = |data: List[u8]| -> Result[(), ioerror.Error] {
         if data.len() == 0 { return Ok(()) }
         match length {
             Some(n) => {
@@ -665,7 +665,7 @@ fn run_stream(t: transport.Transport, sig: Sig, resp: http.Response, stm: http.S
                     at += data.len() as u64
                     true
                 })
-                if !fits { return Err(stream.error(stream.InvalidInput, "more than the Content-Length")) }
+                if !fits { return Err(ioerror.new(ioerror.InvalidInput, "more than the Content-Length")) }
             }
             None => {}
         }

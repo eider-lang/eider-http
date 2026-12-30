@@ -8,6 +8,7 @@ import std.fd
 import std.fs
 import std.io
 import std.net
+import std.ioerror
 import std.stream
 import std.sync
 import std.task
@@ -37,7 +38,7 @@ fn sum(b: List[u8]) -> u64 {
 /// A body given in pieces of `step` bytes, whatever size is asked for (at most that).
 fn stepped(b: List[u8], step: usize) -> http.Body {
     let at = sync.lock(0 as usize)
-    http.Body(|max: usize, _dl: time.Deadline| -> Result[List[u8], stream.Error] {
+    http.Body(|max: usize, _dl: time.Deadline| -> Result[List[u8], ioerror.Error] {
         let n = if step < max { step } else { max }
         Ok(at.modify(|inout i: usize| -> List[u8] {
             let to = if b.len() - i < n { b.len() } else { i + n }
@@ -50,13 +51,13 @@ fn stepped(b: List[u8], step: usize) -> http.Body {
 
 fn failing() -> http.Body {
     let n = sync.lock(0 as i32)
-    http.Body(|max: usize, _dl: time.Deadline| -> Result[List[u8], stream.Error] {
+    http.Body(|max: usize, _dl: time.Deadline| -> Result[List[u8], ioerror.Error] {
         let first = n.modify(|inout x: i32| -> bool {
             x += 1
             x == 1
         })
         if first { return Ok("some".bytes()) }
-        Err(stream.error(stream.Other, "the disk is gone"))
+        Err(ioerror.new(ioerror.Other, "the disk is gone"))
     })
 }
 
@@ -93,7 +94,7 @@ fn app() -> http.Handler uses io, clock {
     router.handler(r)
 }
 
-fn show(what: str, r: Result[http.Response, String]) uses io {
+fn show(what: str, r: Result[http.Response, ioerror.Error]) uses io {
     match r {
         Ok(x) => {
             let t = String.from_bytes(x.body).unwrap()
@@ -122,13 +123,13 @@ fn served(label: str, h2on: bool) uses io, net, clock, threads, fs {
     let th = spawn(|| -> server.Stats { srv.serve(h, t).unwrap() })
     let trust = secure.client_roots_pem(fs.read(sys.lit("tests/pki/root.pem")).unwrap()).unwrap()
     let c = pool.new().with_tls(trust).with_base("https://127.0.0.1:{srv.port()}".bytes())
-    let post = |path: str, s: pool.Source| -> Result[http.Response, String] { c.send(pool.call("POST", path.bytes()).with_source("application/x-test", s)) }
+    let post = |path: str, s: pool.Source| -> Result[http.Response, ioerror.Error] { c.send(pool.call("POST", path.bytes()).with_source("application/x-test", s)) }
     let b = big()
     let want = sum(b)
     print("the big body: sum {want}")
     show("bytes", post("/in", pool.bytes_source(b)))
-    show("small pieces", post("/in", pool.Source(Some(BIG as u64), || -> Result[http.Body, String] { Ok(stepped(b, 1000)) })))
-    show("size not known", post("/in", pool.Source(None, || -> Result[http.Body, String] { Ok(stepped(b, 50000)) })))
+    show("small pieces", post("/in", pool.Source(Some(BIG as u64), || -> Result[http.Body, ioerror.Error] { Ok(stepped(b, 1000)) })))
+    show("size not known", post("/in", pool.Source(None, || -> Result[http.Body, ioerror.Error] { Ok(stepped(b, 50000)) })))
     show("empty", post("/in", pool.bytes_source(List.new())))
     show("empty, size not known", post("/in", pool.once_source(stepped(List.new(), 1), None)))
     let path = "target/upload_test_{srv.port()}".bytes()
@@ -148,9 +149,9 @@ fn served(label: str, h2on: bool) uses io, net, clock, threads, fs {
     show("a body that fails", post("/in", pool.once_source(failing(), None)))
     show("after those", post("/in", pool.bytes_source("fine".bytes())))
     // more than the server takes: it answers without waiting for the rest
-    let huge = |_n: i32| -> pool.Source { pool.Source(Some(400000000), || -> Result[http.Body, String] {
+    let huge = |_n: i32| -> pool.Source { pool.Source(Some(400000000), || -> Result[http.Body, ioerror.Error] {
         let piece = b
-        Ok(http.Body(|max: usize, _dl: time.Deadline| -> Result[List[u8], stream.Error] { Ok(bytes.slice(piece, 0, max)) }))
+        Ok(http.Body(|max: usize, _dl: time.Deadline| -> Result[List[u8], ioerror.Error] { Ok(bytes.slice(piece, 0, max)) }))
     }) }
     match post("/in", huge(0)) {
         Ok(r) => print("over the server's limit: {r.status}")
@@ -211,8 +212,8 @@ fn main() uses io, net, clock, threads, fs {
     raw("a size", "hello world", "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok", pool.once_source(stepped("hello world".bytes(), 6), Some(11)))
     raw("chunked", "0\r\n\r\n", "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok", pool.once_source(stepped("hello world".bytes(), 6), None))
     // an endless body, refused after its head: an interim response first, which does not stop the sending
-    let slow = pool.Source(None, || -> Result[http.Body, String] {
-        Ok(http.Body(|max: usize, _dl: time.Deadline| -> Result[List[u8], stream.Error] {
+    let slow = pool.Source(None, || -> Result[http.Body, ioerror.Error] {
+        Ok(http.Body(|max: usize, _dl: time.Deadline| -> Result[List[u8], ioerror.Error] {
             time.sleep_ms(5)
             Ok("x".bytes())
         }))

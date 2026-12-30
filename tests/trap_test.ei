@@ -8,6 +8,7 @@ import core.sys
 import std.bytes
 import std.fd
 import std.io
+import std.ioerror
 import logging
 import std.net
 import std.stream
@@ -99,7 +100,7 @@ fn show_resp(r: http.Response) uses io {
     io.outln(l)
 }
 
-fn show(r: Result[http.Response, String]) uses io {
+fn show(r: Result[http.Response, ioerror.Error]) uses io {
     match r {
         Ok(resp) => show_resp(resp)
         Err(e) => print(e)

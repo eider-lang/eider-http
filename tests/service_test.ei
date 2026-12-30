@@ -137,6 +137,6 @@ fn main() uses io, net, clock, threads, fs {
     print(stats.requests >= 5)
     match client.get(a, "/hello", dl) {
         Ok(x) => print("still serving?")
-        Err(e) => print(bytes.ends_with(e.bytes(), lit("Connection refused")))
+        Err(e) => print(bytes.ends_with(e.to_string().bytes(), lit("Connection refused")))
     }
 }

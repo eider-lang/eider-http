@@ -54,7 +54,7 @@ import std.bytes
 import std.chan
 import std.fd
 import std.net
-import std.stream
+import std.ioerror
 import std.sync
 import std.task
 import std.time
@@ -73,24 +73,24 @@ import http.transport
 /// `release()`: lets go of the connection for good (closes the descriptor), called once, after the last read and write. A
 /// descriptor is not closed while a task still reads or writes it: its number could be reused by another connection.
 pub type Wire = {
-    read: fn(usize, time.Deadline) -> Result[List[u8], stream.Error],
-    write: fn(List[u8], time.Deadline) -> Result[(), stream.Error],
+    read: fn(usize, time.Deadline) -> Result[List[u8], ioerror.Error],
+    write: fn(List[u8], time.Deadline) -> Result[(), ioerror.Error],
     close: fn(),
     release: fn(),
 }
 
-fn closed_err() -> stream.Error { stream.error(stream.BrokenPipe, "the connection is closed") }
+fn closed_err() -> ioerror.Error { ioerror.new(ioerror.BrokenPipe, "the connection is closed") }
 
 /// A wire over a transport (a socket, or a TLS session on one).
 pub fn wire_of_transport(t: transport.Transport) -> Wire uses net, io, clock {
-    let rd = |max: usize, dl: time.Deadline| -> Result[List[u8], stream.Error] {
+    let rd = |max: usize, dl: time.Deadline| -> Result[List[u8], ioerror.Error] {
         match t.read_by(max as i64, dl) {
             Ok(Some(b)) => { Ok(b) }
-            Ok(None) => { Err(stream.error(stream.TimedOut, "timed out")) }
-            Err(e) => { Err(stream.error_text(stream.Other, e)) }
+            Ok(None) => { Err(ioerror.new(ioerror.TimedOut, "timed out")) }
+            Err(e) => { Err(e) }
         }
     }
-    let wr = |data: List[u8], dl: time.Deadline| -> Result[(), stream.Error] {
+    let wr = |data: List[u8], dl: time.Deadline| -> Result[(), ioerror.Error] {
         if t.send_by(data, dl) { return Ok(()) }
         Err(closed_err())
     }
@@ -124,7 +124,7 @@ pub fn wire_of_transport(t: transport.Transport) -> Wire uses net, io, clock {
 pub fn wire_of_duplex(d: http.Duplex, close: fn()) -> Wire {
     let rd = d.recv
     let wr = d.send
-    Wire(rd, |data: List[u8], dl: time.Deadline| -> Result[(), stream.Error] { wr(data) }, close, || -> () {})
+    Wire(rd, |data: List[u8], dl: time.Deadline| -> Result[(), ioerror.Error] { wr(data) }, close, || -> () {})
 }
 
 // ---- errors and options ----
@@ -147,6 +147,18 @@ fn err(kind: i32, code: u32, why: str) -> Error { Error(kind, code, String.from(
 
 impl Show for Error {
     fn show(self, inout out: String) { out.append(self.why) }
+}
+
+impl Error {
+    /// The error as reading and writing report it: `TimedOut`, `InvalidInput`, or `ConnectionReset`.
+    fn to_io(self) -> ioerror.Error {
+        let kind = match self.kind {
+            ERR_TIMEOUT => ioerror.TimedOut
+            ERR_INVALID => ioerror.InvalidInput
+            _ => ioerror.ConnectionReset
+        }
+        ioerror.new(kind, self.why)
+    }
 }
 
 /// The limits and timeouts of a connection.
@@ -1558,7 +1570,7 @@ fn reader(c: Conn, h: Option[StreamHandler], stop: fn() -> bool) -> Map[u32, Tas
                 }
             }
             Err(e) => {
-                if e.kind == stream.TimedOut {
+                if e.kind == ioerror.TimedOut {
                     let now = time.mono_ms()
                     let verdict = c.core.modify(|inout k: Core| -> u32 {
                         if !k.got_settings && now > ack_by { return h2frame.SETTINGS_TIMEOUT }
@@ -1717,11 +1729,11 @@ pub fn connect(w: Wire, opt: Options) -> Result[Client, Error] uses io, clock, t
 
 /// Connects to `name:port` over plain TCP and starts HTTP/2 on it (prior-knowledge h2c): the `Client`'s `fetch`
 /// sends `name:port` as the authority. For https use `secure.connect_h2`.
-pub fn dial(name: str, port: i32, opt: Options, dl: time.Deadline) -> Result[Client, String] uses net, io, clock, threads {
+pub fn dial(name: str, port: i32, opt: Options, dl: time.Deadline) -> Result[Client, ioerror.Error] uses net, io, clock, threads {
     let conn = client.connect_bytes(name.bytes(), port, http.limits(), None, dl)?
     match connect(wire_of_transport(conn.transport()), opt) {
         Ok(c) => { Ok(c.with_target("http".bytes(), conn.host.copy())) }
-        Err(e) => { Err(e.why) }
+        Err(e) => { Err(e.to_io()) }
     }
 }
 
@@ -2000,7 +2012,7 @@ pub fn wire_with_prefix(w: Wire, left: List[u8]) -> Wire {
     let wr = w.write
     let cl = w.close
     let rl = w.release
-    let read = |max: usize, dl: time.Deadline| -> Result[List[u8], stream.Error] {
+    let read = |max: usize, dl: time.Deadline| -> Result[List[u8], ioerror.Error] {
         let early = pending.modify(|inout b: List[u8]| -> List[u8] {
             if b.len() == 0 { return List.new() }
             let n = if b.len() < max { b.len() } else { max }
@@ -2122,21 +2134,18 @@ fn send_response(s: Stream, resp: http.Response, head_only: bool, connect: bool)
             }
             if s.send_headers(hs2, false).is_err() { return }
             let run = stm.run
-            let send = |data: List[u8]| -> Result[(), stream.Error] {
+            let send = |data: List[u8]| -> Result[(), ioerror.Error] {
                 match s.send(data, false, time.after(time.seconds(60))) {
                     Ok(z) => { Ok(()) }
-                    Err(e) => { Err(stream.error(stream.BrokenPipe, e.why)) }
+                    Err(e) => { Err(e.to_io()) }
                 }
             }
             let raw = stm.raw
-            let recv = |max: usize, dl: time.Deadline| -> Result[List[u8], stream.Error] {
-                if !raw { return Err(stream.error(stream.Unsupported, "a streamed response has nothing to read")) }
+            let recv = |max: usize, dl: time.Deadline| -> Result[List[u8], ioerror.Error] {
+                if !raw { return Err(ioerror.new(ioerror.Unsupported, "a streamed response has nothing to read")) }
                 match s.read(max, dl) {
                     Ok(b) => { Ok(b) }
-                    Err(e) => {
-                        if e.kind == ERR_TIMEOUT { return Err(stream.error(stream.TimedOut, "timed out")) }
-                        Err(stream.error_text(stream.BrokenPipe, e.why))
-                    }
+                    Err(e) => { Err(e.to_io()) }
                 }
             }
             let stopping = || -> bool { s.conn.failure().is_some() }

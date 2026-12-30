@@ -18,6 +18,7 @@
 //! `try_recv` returns `None` for "nothing whole yet", as it does for a socket with nothing.
 
 import std.fd
+import std.ioerror
 import std.net
 import std.time
 import http.sock
@@ -32,7 +33,7 @@ import http.sock
 /// empty for a client that sent none).
 pub type Secure = {
     ready: fn() -> bool,
-    recv: fn(usize) -> Result[Option[List[u8]], String],
+    recv: fn(usize) -> Result[Option[List[u8]], ioerror.Error],
     send: fn(List[u8], time.Deadline) -> bool,
     notify: fn(i64),
     alpn: List[u8],
@@ -47,13 +48,13 @@ pub type Transport = { fd: i32, sec: Option[Secure] }
 /// returns the transport; `reload(chain_pem, key_pem)` swaps the certificate used for the
 /// connections accepted after it. Built by http/secure; given to `server.Config.secure`.
 pub type Acceptor = {
-    accept: fn(i32) -> Result[Transport, String],
-    reload: fn(List[u8], List[u8]) -> Result[(), String]
+    accept: fn(i32) -> Result[Transport, ioerror.Error],
+    reload: fn(List[u8], List[u8]) -> Result[(), ioerror.Error]
 }
 
 /// Runs the client side of TLS on a connected socket before the deadline. Built by http/secure
 /// (it holds the host name to verify and the trust store); given to `client.connect_host_secure`.
-pub type Connector = fn(i32, time.Deadline) -> Result[Secure, String]
+pub type Connector = fn(i32, time.Deadline) -> Result[Secure, ioerror.Error]
 
 /// A plain connection on `fd`.
 pub fn plain(fd: i32) -> Transport { Transport(fd, None) }
@@ -94,7 +95,7 @@ impl Transport {
 
     /// Reads at most `max` bytes without waiting: `None` when nothing whole is there (after a
     /// wait for readability), `Some(empty)` when the peer closed.
-    fn try_recv(self, max: i64) -> Result[Option[List[u8]], String] uses net, io, clock {
+    fn try_recv(self, max: i64) -> Result[Option[List[u8]], ioerror.Error] uses net, io, clock {
         match self.sec {
             None => net.try_recv(self.fd, max)
             Some(s) => {
@@ -106,14 +107,14 @@ impl Transport {
 
     /// Waits until a read may give something (data buffered in the session, or the socket
     /// readable) or `dl`: false on the deadline.
-    fn wait_readable(self, dl: time.Deadline) -> Result[bool, String] uses io, clock {
+    fn wait_readable(self, dl: time.Deadline) -> Result[bool, ioerror.Error] uses io, clock {
         if self.ready_to_read() { return Ok(true) }
         fd.wait_ready(self.fd, fd.READY_READ, dl)
     }
 
     /// Reads between 1 and `max` bytes, waiting no longer than `dl`: `None` on the deadline,
     /// `Some(empty)` when the peer closed.
-    fn read_by(self, max: i64, dl: time.Deadline) -> Result[Option[List[u8]], String] uses net, io, clock {
+    fn read_by(self, max: i64, dl: time.Deadline) -> Result[Option[List[u8]], ioerror.Error] uses net, io, clock {
         match self.sec {
             None => fd.read_by(self.fd, max, dl)
             Some(s) => {

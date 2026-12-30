@@ -8,6 +8,7 @@ import core.sys
 import std.atomic
 import std.bytes
 import std.io
+import std.ioerror
 import std.net
 import std.sync
 import std.task
@@ -444,8 +445,8 @@ fn main() uses io, clock, threads, net {
     let sleeps: Chan[i64] = Chan.new()
     let sl = sleeps
     let full = |b: i64| -> i64 { b }
-    let mk = |st: sync.Lock[List[i32]], seen: sync.Lock[i64], ra: str| -> fn(http.Request, time.Deadline) -> Result[http.Response, String] {
-        |q: http.Request, dl: time.Deadline| -> Result[http.Response, String] {
+    let mk = |st: sync.Lock[List[i32]], seen: sync.Lock[i64], ra: str| -> fn(http.Request, time.Deadline) -> Result[http.Response, ioerror.Error] {
+        |q: http.Request, dl: time.Deadline| -> Result[http.Response, ioerror.Error] {
             seen.modify(|inout n: i64| -> () { n += 1 })
             let c = st.modify(|inout l: List[i32]| -> i32 {
                 if l.len() == 0 { return 200 }
@@ -455,7 +456,7 @@ fn main() uses io, clock, threads, net {
                 l = rest
                 h
             })
-            if c == 0 { return Err(String.from("connection refused")) }
+            if c == 0 { return Err(ioerror.new(ioerror.InvalidInput, "connection refused")) }
             let mut r = http.text(c, "body")
             if c == 503 && ra.len() > 0 { r.set_header("Retry-After", lit(ra)) }
             Ok(r)
@@ -474,14 +475,14 @@ fn main() uses io, clock, threads, net {
         }
         t
     }
-    let outcome = |label: str, res: Result[http.Response, String], seen: sync.Lock[i64]| -> () {
+    let outcome = |label: str, res: Result[http.Response, ioerror.Error], seen: sync.Lock[i64]| -> () {
         let mut l = lit(label)
         bytes.append(inout l, lit(": "))
         match res {
             Ok(r) => { bytes.append(inout l, bytes.from_i64(r.status as i64)) }
             Err(e) => {
                 bytes.append(inout l, lit("error "))
-                bytes.append(inout l, e.bytes())
+                bytes.append(inout l, e.message.bytes())
             }
         }
         bytes.append(inout l, lit(", attempts "))

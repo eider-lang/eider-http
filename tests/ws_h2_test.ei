@@ -9,6 +9,7 @@ import core.sys
 import std.bytes
 import std.fd
 import std.io
+import std.ioerror
 import std.net
 import std.stream
 import std.task
@@ -110,7 +111,7 @@ fn dopts(deflate: bool) -> ws.DialOptions {
     o
 }
 
-fn msg_text(r: Result[ws.Message, String]) -> String {
+fn msg_text(r: Result[ws.Message, ioerror.Error]) -> String {
     match r {
         Ok(ws.Text(t)) => cat("text ", t)
         Ok(ws.Binary(b)) => cat("binary ", b.len().to_string())
@@ -120,11 +121,11 @@ fn msg_text(r: Result[ws.Message, String]) -> String {
             s.append(why)
             s
         }
-        Err(e) => cat("error: ", e)
+        Err(e) => cat("error: ", e.message)
     }
 }
 
-fn frame_text(r: Result[ws.Frame, String]) -> String {
+fn frame_text(r: Result[ws.Frame, ioerror.Error]) -> String {
     match r {
         Ok(f) => {
             if f.opcode == ws.CLOSE && f.payload.len() >= 2 { return cat("close ", ((f.payload[0] as i64) * 256 + (f.payload[1] as i64)).to_string()) }
@@ -133,7 +134,7 @@ fn frame_text(r: Result[ws.Frame, String]) -> String {
             s.append(txt(f.payload))
             s
         }
-        Err(e) => cat("error: ", e)
+        Err(e) => cat("error: ", e.message)
     }
 }
 
@@ -232,7 +233,7 @@ fn main() uses io, net, clock, threads {
     print("-- refusals: an unknown path, another :protocol")
     match ws.dial_h2(hc, "/nowhere", List.new(), dopts(false), dl) {
         Ok(x) => print("opened?")
-        Err(e) => print(cat("dial_h2: ", e))
+        Err(e) => print(cat("dial_h2: ", e.message))
     }
     let mut hs: List[http.Header] = List.new()
     hs.push(hd(":method", "CONNECT"))
@@ -284,7 +285,7 @@ fn main() uses io, net, clock, threads {
     print(hc2.conn.wait_connect_protocol(dl))
     match ws.dial_h2(hc2, "/chat", List.new(), dopts(false), dl) {
         Ok(x) => print("opened?")
-        Err(e) => print(cat("dial_h2: ", e))
+        Err(e) => print(cat("dial_h2: ", e.message))
     }
     hc2.shutdown()
     time.sleep_ms(100)

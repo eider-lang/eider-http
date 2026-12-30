@@ -45,6 +45,7 @@
 
 import core.sys
 import std.bytes
+import std.ioerror
 import logging
 import std.net
 import std.service
@@ -213,7 +214,7 @@ pub fn handler(r: router.Router, o: Options) -> http.Handler uses io, clock, fs 
 
 /// Serves `h` on `srv` until `stop` is cancelled, then drains (module comment) and returns the
 /// counts. Adds the server's counters to `o.metrics`. `h` is what `handler` built.
-pub fn serve(srv: server.Server, h: http.Handler, o: Options, stop: task.Token) -> Result[server.Stats, String] uses net, io, clock, threads {
+pub fn serve(srv: server.Server, h: http.Handler, o: Options, stop: task.Token) -> Result[server.Stats, ioerror.Error] uses net, io, clock, threads {
     srv.expose(o.metrics)
     // not a child of `stop`: cancelling that must not stop the server before the delay
     let serving = task.root()
@@ -236,7 +237,7 @@ pub fn serve(srv: server.Server, h: http.Handler, o: Options, stop: task.Token) 
 
 /// Binds `addr` and serves `r` with the defaults and `o`, draining on SIGTERM or SIGINT:
 /// returns the counts after the drain.
-pub fn run(addr: net.Addr, r: router.Router, o: Options) -> Result[server.Stats, String] uses net, io, clock, threads, fs {
+pub fn run(addr: net.Addr, r: router.Router, o: Options) -> Result[server.Stats, ioerror.Error] uses net, io, clock, threads, fs {
     let srv = server.listen(addr, o.server)?
     let stop = task.root()
     let sig = service.cancel_on_term(stop)?

@@ -44,6 +44,7 @@
 import core.sys
 import std.bytes
 import std.fs
+import std.ioerror
 import std.utf8
 import http
 import http.router
@@ -228,15 +229,15 @@ pub fn none_match(value: List[u8], tag: List[u8]) -> bool {
 pub type Dir = { root: List[u8], opts: Options }
 
 /// Opens `root` (a directory) for serving. Err if it does not exist or is not a directory.
-pub fn dir(root: str, opts: Options) -> Result[Dir, String] uses fs {
+pub fn dir(root: str, opts: Options) -> Result[Dir, ioerror.Error] uses fs {
     let canon = fs.canonical(sys.lit(root))?
-    if !fs.is_dir(canon) { return Err(String.from("static: the root is not a directory")) }
-    if bytes.find_byte(opts.index, 47, 0).is_some() || opts.index.len() == 0 { return Err(String.from("static: the index is a file name")) }
+    if !fs.is_dir(canon) { return Err(ioerror.new(ioerror.InvalidInput, "static: the root is not a directory")) }
+    if bytes.find_byte(opts.index, 47, 0).is_some() || opts.index.len() == 0 { return Err(ioerror.new(ioerror.InvalidInput, "static: the index is a file name")) }
     match opts.spa {
         Some(f) => {
             match clean_path(f, false) {
-                Some(segs) => { if segs.len() == 0 { return Err(String.from("static: bad SPA fallback")) } }
-                None => { return Err(String.from("static: bad SPA fallback")) }
+                Some(segs) => { if segs.len() == 0 { return Err(ioerror.new(ioerror.InvalidInput, "static: bad SPA fallback")) } }
+                None => { return Err(ioerror.new(ioerror.InvalidInput, "static: bad SPA fallback")) }
             }
         }
         None => {}
@@ -419,7 +420,7 @@ fn spa(d: Dir, req: http.Request, segs: List[List[u8]]) -> http.Response uses fs
 
 /// Adds `GET <prefix>/*path` to `r`, serving `root`. `prefix` is "" (everything), or
 /// "/assets" (not ending in a slash). Err when the root cannot be served (`dir`).
-pub fn mount(inout r: router.Router, prefix: str, root: str, opts: Options) -> Result[(), String] uses fs {
+pub fn mount(inout r: router.Router, prefix: str, root: str, opts: Options) -> Result[(), ioerror.Error] uses fs {
     let d = dir(root, opts)?
     r.route_bytes(sys.lit("GET"), bytes.concat(sys.lit(prefix), sys.lit("/*path")), d.handler("path"))
     Ok(())

@@ -23,7 +23,7 @@
 
 import core.sys
 import std.bytes
-import std.stream
+import std.ioerror
 import http
 
 /// The stream a handler writes events to.
@@ -36,12 +36,12 @@ fn has_break(b: List[u8]) -> bool {
     false
 }
 
-fn invalid(what: str) -> stream.Error { stream.error(stream.InvalidInput, what) }
+fn invalid(what: str) -> ioerror.Error { ioerror.new(ioerror.InvalidInput, what) }
 
 /// The wire form of one event: `id`, `event` (empty: none), `retry` (milliseconds, negative:
 /// none) and `data` (each line a `data:` line), then the blank line that ends it. Err when `event`
 /// or `id` has a line break or `id` a NUL.
-pub fn format_event(event: List[u8], data: List[u8], id: List[u8], retry_ms: i64) -> Result[List[u8], stream.Error] {
+pub fn format_event(event: List[u8], data: List[u8], id: List[u8], retry_ms: i64) -> Result[List[u8], ioerror.Error] {
     if has_break(event) { return Err(invalid("an event name can't contain a line break")) }
     if has_break(id) { return Err(invalid("an event id can't contain a line break")) }
     for c in id {
@@ -89,16 +89,16 @@ pub fn format_event(event: List[u8], data: List[u8], id: List[u8], retry_ms: i64
 
 impl Stream {
     /// An event with a name, data and id (empty name or id: left out).
-    fn event(self, name: List[u8], data: List[u8], id: List[u8]) -> Result[(), stream.Error] {
+    fn event(self, name: List[u8], data: List[u8], id: List[u8]) -> Result[(), ioerror.Error] {
         let wire = format_event(name, data, id, -1)?
         self.d.write(wire)
     }
 
     /// An event with data only (the client's `message` event).
-    fn data(self, data: List[u8]) -> Result[(), stream.Error] { self.event(List.new(), data, List.new()) }
+    fn data(self, data: List[u8]) -> Result[(), ioerror.Error] { self.event(List.new(), data, List.new()) }
 
     /// Tells the client how long to wait before reconnecting (milliseconds).
-    fn retry(self, ms: i64) -> Result[(), stream.Error] {
+    fn retry(self, ms: i64) -> Result[(), ioerror.Error] {
         let mut wire = sys.lit("retry: ")
         bytes.append(inout wire, bytes.from_i64(ms))
         bytes.append(inout wire, sys.lit("\n\n"))
@@ -106,7 +106,7 @@ impl Stream {
     }
 
     /// A comment line, ignored by clients: a keep-alive that also detects a closed connection.
-    fn comment(self, text: List[u8]) -> Result[(), stream.Error] {
+    fn comment(self, text: List[u8]) -> Result[(), ioerror.Error] {
         if has_break(text) { return Err(invalid("a comment can't contain a line break")) }
         let mut wire = sys.lit(": ")
         bytes.append(inout wire, text)

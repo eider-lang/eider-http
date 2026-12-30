@@ -6,6 +6,7 @@ import core.sys
 import std.bytes
 import std.encoding
 import std.io
+import std.ioerror
 import std.net
 import std.task
 import std.time
@@ -257,22 +258,22 @@ fn dopts(no_takeover: bool) -> ws.DialOptions {
     o
 }
 
-fn msg_text(r: Result[ws.Message, String]) -> String {
+fn msg_text(r: Result[ws.Message, ioerror.Error]) -> String {
     match r {
         Ok(ws.Text(t)) => cat("text ", t)
         Ok(ws.Binary(b)) => cat("binary ", b.len().to_string())
         Ok(ws.Closed(code, why)) => cat("closed ", code.to_string())
-        Err(e) => cat("error: ", e)
+        Err(e) => cat("error: ", e.message)
     }
 }
 
-fn close_code(r: Result[ws.Frame, String]) -> String {
+fn close_code(r: Result[ws.Frame, ioerror.Error]) -> String {
     match r {
         Ok(f) => {
             if f.opcode == ws.CLOSE && f.payload.len() >= 2 { return cat("close ", ((f.payload[0] as i64) * 256 + (f.payload[1] as i64)).to_string()) }
             cat("frame ", f.opcode.to_string())
         }
-        Err(e) => cat("error: ", e)
+        Err(e) => cat("error: ", e.message)
     }
 }
 

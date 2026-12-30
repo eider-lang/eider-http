@@ -10,7 +10,7 @@ import std.fd
 import std.fs
 import std.io
 import std.net
-import std.stream
+import std.ioerror
 import std.sync
 import std.task
 import std.time
@@ -263,8 +263,8 @@ fn parse_one(wire: List[u8]) -> http.Response {
 fn sends_of(resp: http.Response) -> List[List[u8]] {
     let none: List[List[u8]] = List.new()
     let log = sync.lock(none)
-    let recv = |max: usize, dl: time.Deadline| -> Result[List[u8], stream.Error] { Err(stream.error(stream.Unsupported, "no reading")) }
-    let send = |data: List[u8]| -> Result[(), stream.Error] {
+    let recv = |max: usize, dl: time.Deadline| -> Result[List[u8], ioerror.Error] { Err(ioerror.new(ioerror.Unsupported, "no reading")) }
+    let send = |data: List[u8]| -> Result[(), ioerror.Error] {
         log.modify(|inout l: List[List[u8]]| -> () { l.push(data) })
         Ok(())
     }
@@ -495,8 +495,8 @@ fn cut(b: List[u8], n: usize) -> List[List[u8]] {
 /// A streamed request whose body arrives in `pieces`; the handler reads it whole.
 fn streamed(lim: compression.Limits, ce: str, pieces: List[List[u8]]) -> http.Response {
     let left = sync.lock(pieces)
-    let pull = |max: usize, dl: time.Deadline| -> Result[List[u8], stream.Error] {
-        left.modify(|inout ps: List[List[u8]]| -> Result[List[u8], stream.Error] {
+    let pull = |max: usize, dl: time.Deadline| -> Result[List[u8], ioerror.Error] {
+        left.modify(|inout ps: List[List[u8]]| -> Result[List[u8], ioerror.Error] {
             if ps.len() == 0 { return Ok(List.new()) }
             let first = ps[0]
             let n = if first.len() < max { first.len() } else { max }

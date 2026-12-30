@@ -8,6 +8,7 @@ import std.fd
 import std.fs
 import std.io
 import std.net
+import std.ioerror
 import std.stream
 import std.sync
 import std.task
@@ -51,7 +52,7 @@ fn drain(inout body: pool.Incoming, max: usize) -> (List[u8], String) uses io, c
             }
             Err(e) => {
                 let mut why = String.from("")
-                why.push_str(if e.kind == stream.UnexpectedEof { "UnexpectedEof" } else if e.kind == stream.InvalidData { "InvalidData" } else if e.kind == stream.TimedOut { "TimedOut" } else if e.kind == stream.NotConnected { "NotConnected" } else { "Other" })
+                why.push_str(if e.kind == ioerror.UnexpectedEof { "UnexpectedEof" } else if e.kind == ioerror.InvalidData { "InvalidData" } else if e.kind == ioerror.TimedOut { "TimedOut" } else if e.kind == ioerror.NotConnected { "NotConnected" } else { "Other" })
                 return (all, why)
             }
         }
@@ -139,7 +140,7 @@ fn slow() uses io, net, clock, threads {
     line("first", sys.to_string(b.read(100).unwrap()))
     match b.read_by(100, time.after_ms(50)) {
         Ok(x) => print("read something")
-        Err(e) => line("quiet", String.from(if e.kind == stream.TimedOut { "TimedOut" } else { "Other" }))
+        Err(e) => line("quiet", String.from(if e.kind == ioerror.TimedOut { "TimedOut" } else { "Other" }))
     }
     go.modify(|inout g: bool| -> () { g = true })
     let (rest, how) = drain(inout b, 100)
@@ -151,8 +152,8 @@ fn slow() uses io, net, clock, threads {
 
 // ---- cancelling from another task, and framing that arrives a byte at a time
 
-fn errkind(e: stream.Error) -> String {
-    String.from(if e.kind == stream.TimedOut { "TimedOut" } else if e.kind == stream.NotConnected { "NotConnected" } else { "Other" })
+fn errkind(e: ioerror.Error) -> String {
+    String.from(if e.kind == ioerror.TimedOut { "TimedOut" } else if e.kind == ioerror.NotConnected { "NotConnected" } else { "Other" })
 }
 
 /// A server that sends `head` and then nothing, holding the connection until the client gives it up.
@@ -238,7 +239,7 @@ fn dripped(cancellable: bool, pause: i64) uses io, net, clock, threads {
                 bytes.append(inout all, x)
             }
             Err(e) => {
-                if e.kind != stream.TimedOut { line("failed", errkind(e)); break }
+                if e.kind != ioerror.TimedOut { line("failed", errkind(e)); break }
                 waits += 1
             }
         }

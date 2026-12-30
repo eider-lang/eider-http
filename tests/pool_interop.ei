@@ -6,6 +6,7 @@ import core.sys
 import std.bytes
 import std.env
 import std.io
+import std.ioerror
 import std.time
 import std.utf8
 import http
@@ -19,7 +20,7 @@ fn line(c: cookie.Cookie) uses io {
     io.outln(cookie.build(c).unwrap())
 }
 
-fn show(r: Result[http.Response, String]) uses io {
+fn show(r: Result[http.Response, ioerror.Error]) uses io {
     match r {
         Ok(x) => {
             let mut t = String.from_int(x.status as i64)
@@ -27,7 +28,7 @@ fn show(r: Result[http.Response, String]) uses io {
             t.append(sys.to_string(x.body))
             io.outln(t.bytes())
         }
-        Err(e) => io.outln(bytes.concat(lit("error: "), e.bytes()))
+        Err(e) => io.outln(bytes.concat(lit("error: "), e.message.bytes()))
     }
 }
 

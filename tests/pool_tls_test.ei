@@ -7,6 +7,7 @@ import core.sys
 import std.bytes
 import std.fs
 import std.io
+import std.ioerror
 import std.net
 import std.sync
 import std.task
@@ -163,7 +164,7 @@ fn urlp(scheme: str, r: Rig, path: String) -> List[u8] {
 
 fn s(r: Rig, path: str) -> List[u8] { url("https", "127.0.0.1", r, path) }
 
-fn show(r: Result[http.Response, String]) uses io {
+fn show(r: Result[http.Response, ioerror.Error]) uses io {
     match r {
         Ok(x) => {
             let mut t = num(x.status as i64)
@@ -173,7 +174,7 @@ fn show(r: Result[http.Response, String]) uses io {
         }
         Err(e) => {
             let mut t = String.from("error: ")
-            t.append(e)
+            t.append(e.message)
             print(t)
         }
     }
@@ -299,7 +300,7 @@ fn refusals() uses io, net, clock, threads, fs {
     show(c2.get(s(g, "/hello")))
     let port = g.port
     let z2 = stop(g)
-    show(c2.get(s(g, "/hello")).map_err(|e: String| -> String { String.from("failed") }))
+    show(c2.get(s(g, "/hello")).map_err(|_e: ioerror.Error| -> ioerror.Error { ioerror.new(ioerror.Other, "failed") }))
 }
 
 // The TLS of the program itself: here http/secure's again, asked for by hand.
@@ -322,7 +323,7 @@ fn own_tls() uses io, net, clock, threads, fs {
     c2.close()
     print("-- it takes the place of with_tls, and its failure is the call's")
     let bad = pool.new().with_tls(good).with_connector(|name: List[u8], protocols: List[List[u8]]| -> transport.Connector {
-        |fd: i32, dl: time.Deadline| -> Result[transport.Secure, String] { Err(String.from("own: refused")) }
+        |fd: i32, dl: time.Deadline| -> Result[transport.Secure, ioerror.Error] { Err(ioerror.new(ioerror.InvalidInput, "own: refused")) }
     })
     show(bad.get(s(a, "/hello")))
     let z = stop(a)

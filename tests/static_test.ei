@@ -253,15 +253,15 @@ fn main() uses io, fs {
     }
     match static.dir("target/static-fixture/www/plain.js", static.options()) {
         Ok(d) => print("opened?")
-        Err(e) => io.outln(e.bytes())
+        Err(e) => io.outln(e.to_string().bytes())
     }
     match static.dir("target/static-fixture/www", static.options().with_index("a/b")) {
         Ok(d) => print("opened?")
-        Err(e) => io.outln(e.bytes())
+        Err(e) => io.outln(e.to_string().bytes())
     }
     match static.dir("target/static-fixture/www", static.options().with_spa("../secret.txt")) {
         Ok(d) => print("opened?")
-        Err(e) => io.outln(e.bytes())
+        Err(e) => io.outln(e.to_string().bytes())
     }
     // a root reached through a symlink works, and the sibling check uses the canonical root
     fs.symlink(lit("www"), lit("target/static-fixture/rootlink")).unwrap()

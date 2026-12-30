@@ -74,7 +74,7 @@ let rt = limit.retry().attempts(4).backoff(time.millis(100), time.seconds(2))
 let resp = rt.fetch_host("api.internal", 8080, req, time.after_ms(5000))   // or rt.fetch(addr, ...)
 ```
 
-`Retry.send(f, req, dl)` takes any `fn(Request, Deadline) -> Result[Response, String]`; `fetch`
+`Retry.send(f, req, dl)` takes any `fn(Request, Deadline) -> Result[Response, ioerror.Error]`; `fetch`
 and `fetch_host` use `client.fetch` / `client.fetch_host`. Defaults:
 
 - 3 attempts in all; the last outcome is returned (a final 503 is an `Ok`).
