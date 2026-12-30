@@ -6,8 +6,7 @@ with middleware (request ids, access logs, metrics, CORS, authentication, limits
 timeouts per route) here too. JSON-RPC 2.0 on top of it is
 [eider-rpc](https://github.com/eider-lang/eider-rpc) (its docs/jsonrpc.md), OpenAPI 3.1
 services [eider-openapi](https://github.com/eider-lang/eider-openapi) (its docs/openapi.md).
-This was the first piece of Eider's services layer (eider-lang's docs/design/roadmap.md,
-P0.12 and the first milestone of P1.1); the decisions are C40 to C51 and C80 onwards in
+This was the first piece of Eider's services layer; the decisions are C40 to C51 and C80 onwards in
 eider-lang's docs/decisions.md, which also records the move into this repository (U19).
 
 ```
