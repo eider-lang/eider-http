@@ -3,7 +3,7 @@
 eider-http's versions (semver). Before 1.0 the MAJOR.MINOR is the Eider toolchain's it goes
 with (`eider` in eider.toml), the PATCH its own.
 
-## Unreleased
+## 0.12.0
 
 - **Breaking, for Eider 0.12: what goes over the network or to files fails with an `ioerror.Error`** (std.ioerror: `kind`, `message`,
   `code`) in place of a String: the clients (`http/client`, `http/pool`, `http/secure`, `http/unixsock`, `http/ws`, `Retry`), the servers,
@@ -12,7 +12,6 @@ with (`eider` in eider.toml), the PATCH its own.
   `Err(e) => if e.kind == ioerror.TimedOut { .. }`. The text is `e.message`, and `print(e)` shows it. Parsers that touch neither
   still fail with a String. `stream.Error` and its kinds are `ioerror.Error` and `ioerror.<kind>`.
 - `h2.Error.to_io()` gives an HTTP/2 error as an `ioerror.Error`.
-
 
 ## 0.11.1
 
