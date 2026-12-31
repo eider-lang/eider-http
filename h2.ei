@@ -841,6 +841,8 @@ impl Stream {
             true
         })
         if sent {
+            // (`send` may wait for the connection's window)
+            c.core.modify(|inout k: Core| -> () { wake(k.wwait) })
             let z = emit(c, List[h2frame.rst_stream(self.id, code)])
         }
         settle(c, self.id)
@@ -2254,7 +2256,7 @@ pub fn accept_client(q: http.Request, opt: Options, run: fn(Client)) -> http.Res
 /// are closed at once), until `tok` is cancelled; then the connections get GOAWAY and finish their streams. A
 /// connection that does not open with the HTTP/2 preface gets GOAWAY, not an HTTP/1.1 error: for a server that
 /// shares a port with HTTP/1.1 use `server.Config.h2` instead. gRPC servers can use either.
-pub fn serve_listener(ls: i32, opt: Options, max_conns: usize, h: StreamHandler, tok: task.Token) uses net, io, clock, threads {
+pub fn serve_listener(ls: i32, opt: Options, max_conns: usize, h: StreamHandler, tok: task.CancellationToken) uses net, io, clock, threads {
     let done: chan.Channel[i64] = chan.unbounded()
     let mut conns: Map[i64, Task[i32]] = Map.new()
     let mut next: i64 = 1

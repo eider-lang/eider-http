@@ -161,10 +161,10 @@ pub fn new() -> Client {
     Client(options(), None, None, sync.lock(Pool(Map.new(), Map.new(), Map.new(), Map.new(), 0, 0, 0, 0)))
 }
 
-/// Stops a call of `open_cancellable`, from any task. `Call.with_token` does the same with a `Token` of `std.task`.
-pub type Cancel = { token: task.Token }
+/// Stops a call of `open_cancellable`, from any task. `Call.with_cancellation` does the same with a `CancellationToken` of `std.task`.
+pub type Cancel = { token: task.CancellationToken }
 
-@[deprecated("make a token, `task.root()`, and give it to the call: `Call.with_token(token)`")]
+@[deprecated("make a token, `task.root()`, and give it to the call: `Call.with_cancellation(token)`")]
 pub fn canceller() -> Cancel { Cancel(task.root()) }
 
 impl Cancel {
@@ -190,8 +190,8 @@ pub type Call = {
     max_redirects: Option[usize],
     /// A body sent as it is read, instead of `body` (`with_source`).
     source: Option[Source],
-    /// Ends the call, whatever it waits for (`with_token`).
-    stop: Option[task.Token]
+    /// Ends the call, whatever it waits for (`with_cancellation`).
+    stop: Option[task.CancellationToken]
 }
 
 /// A request body read while it is sent, so it is never held whole. `size` is its length (sent as
@@ -285,9 +285,10 @@ impl Call {
     }
 
     /// Ends the call when `stop` is cancelled or its time is up, wherever it is then: looking up the name, connecting, the TLS
-    /// handshake, sending, waiting for the response, or reading the body of `Client.open`. The error is of the kind `Interrupted`
+    /// handshake, sending, waiting for the response, or reading the body of `Client.open`. (A `Source` that waits for its own data is
+    /// yours: give it the same token.) The error is of the kind `Interrupted`
     /// (`TimedOut` for the time). The connection is closed, or over HTTP/2 only this stream is reset: other calls go on.
-    fn with_token(self, stop: task.Token) -> Call {
+    fn with_cancellation(self, stop: task.CancellationToken) -> Call {
         Call(self.method, self.url, self.headers, self.body, self.timeout, self.max_redirects, self.source, Some(stop))
     }
 }
@@ -466,9 +467,9 @@ impl Client {
     }
 
     /// `open`, stopped by `stop.cancel()` from any task.
-    @[deprecated("give the call a token: `Client.open(call.with_token(token))`; a read that was stopped then has the error kind `Interrupted`")]
+    @[deprecated("give the call a token: `Client.open(call.with_cancellation(token))`; a read that was stopped then has the error kind `Interrupted`")]
     fn open_cancellable(self, c: Call, stop: Cancel) -> Result[Opened, ioerror.Error] uses net, io, clock, threads {
-        let o = self.open(c.with_token(stop.token))?
+        let o = self.open(c.with_cancellation(stop.token))?
         let pull = o.body.data.pull
         Ok(Opened(o.head, Incoming(http.Body(|max: usize, dl: time.Deadline| -> Result[List[u8], ioerror.Error] {
             match pull(max, dl) {
@@ -592,7 +593,7 @@ impl Client {
     }
 
     /// `exchange`, up to the response's head.
-    fn exchange_open(self, t: Target, req0: http.Request, src: Option[Source], idle: time.Duration, dl: time.Deadline, stop: Option[task.Token]) -> Result[(http.Response, Incoming), ioerror.Error] uses net, io, clock, threads {
+    fn exchange_open(self, t: Target, req0: http.Request, src: Option[Source], idle: time.Duration, dl: time.Deadline, stop: Option[task.CancellationToken]) -> Result[(http.Response, Incoming), ioerror.Error] uses net, io, clock, threads {
         let key = t.origin()
         let me = self
         me.pool.modify(|inout p: Pool| -> () { p.requests += 1 })
@@ -603,11 +604,15 @@ impl Client {
             let req = with_body_of(req0, src, l)?
             match l {
                 One(c, reused) => {
-                    let (c2, r) = guarded(stop, Socket(c.fd), || -> (client.Conn, Result[http.Response, ioerror.Error]) {
+                    let asked = guarded(stop, Socket(c.fd), || -> (client.Conn, Result[http.Response, ioerror.Error]) {
                         let mut x = c.copy()
                         let r = if src.is_some() { x.open_response_stream(req.copy(), 4611686018427387904, idle) } else { x.open_response(req.copy(), 4611686018427387904, dl) }
                         (x, r)
                     })
+                    let (c2, r) = match asked {
+                        Ok(x) => x
+                        Err(e) => (c.copy(), Err(e))
+                    }
                     let mut cc = c2.copy()
                     match r {
                         Ok(head) => {
@@ -623,7 +628,7 @@ impl Client {
                 }
                 Mux(c, reused) => {
                     let made: sync.Lock[List[h2.Stream]] = sync.lock(List.new())
-                    match guarded(stop, Streams(made), || open_h2(c, req.copy(), idle, dl, stop, made)) {
+                    match guarded(stop, Streams(made), || open_h2(c, req.copy(), idle, dl, stop, made))? {
                         Ok(x) => {
                             let (head, st) = x
                             let pipe = Pipe(List.new(), List[st], true, false, None)
@@ -664,7 +669,7 @@ impl Client {
     }
 
     /// One request to one origin: a connection from the pool or a new one, with the retry for a pooled connection that turned out dead.
-    fn exchange(self, t: Target, req0: http.Request, src: Option[Source], idle: time.Duration, dl: time.Deadline, stop: Option[task.Token]) -> Result[http.Response, ioerror.Error] uses net, io, clock, threads {
+    fn exchange(self, t: Target, req0: http.Request, src: Option[Source], idle: time.Duration, dl: time.Deadline, stop: Option[task.CancellationToken]) -> Result[http.Response, ioerror.Error] uses net, io, clock, threads {
         let key = t.origin()
         let me = self
         me.pool.modify(|inout p: Pool| -> () { p.requests += 1 })
@@ -675,11 +680,15 @@ impl Client {
             let req = with_body_of(req0, src, l)?
             match l {
                 One(c, reused) => {
-                    let (c2, r) = guarded(stop, Socket(c.fd), || -> (client.Conn, Result[http.Response, ioerror.Error]) {
+                    let asked = guarded(stop, Socket(c.fd), || -> (client.Conn, Result[http.Response, ioerror.Error]) {
                         let mut x = c.copy()
                         let r = if src.is_some() { x.request_stream(req.copy(), idle) } else { x.request(req.copy(), dl) }
                         (x, r)
                     })
+                    let (c2, r) = match asked {
+                        Ok(x) => x
+                        Err(e) => (c.copy(), Err(e))
+                    }
                     let mut cc = c2.copy()
                     match r {
                         Ok(r) => {
@@ -695,7 +704,7 @@ impl Client {
                 }
                 Mux(c, reused) => {
                     let made: sync.Lock[List[h2.Stream]] = sync.lock(List.new())
-                    match guarded(stop, Streams(made), || fetch_h2(c, req.copy(), me.opt.limits.max_body, me.opt.decode, idle, dl, stop, made)) {
+                    match guarded(stop, Streams(made), || fetch_h2(c, req.copy(), me.opt.limits.max_body, me.opt.decode, idle, dl, stop, made))? {
                         Ok(r) => { return Ok(r) }
                         Err(e) => {
                             if e.kind == h2.ERR_CLOSED {
@@ -715,7 +724,7 @@ impl Client {
 
     /// A connection for `t`: from the pool, else a new one (at most one task at a time dials an https
     /// authority whose protocol is not known to be HTTP/1.1, so that a burst of first calls ends up on one h2 connection).
-    fn lease(self, t: Target, key: List[u8], dl: time.Deadline, stop: Option[task.Token]) -> Result[Lease, ioerror.Error] uses net, io, clock, threads {
+    fn lease(self, t: Target, key: List[u8], dl: time.Deadline, stop: Option[task.CancellationToken]) -> Result[Lease, ioerror.Error] uses net, io, clock, threads {
         match self.take_live(key.copy()) {
             Some(l) => { return Ok(l) }
             None => {}
@@ -890,7 +899,7 @@ impl Client {
     }
 
     /// Opens a connection to `t` and records what it speaks.
-    fn dial(self, t: Target, key: List[u8], dl: time.Deadline, stop: Option[task.Token]) -> Result[Lease, ioerror.Error] uses net, io, clock, threads {
+    fn dial(self, t: Target, key: List[u8], dl: time.Deadline, stop: Option[task.CancellationToken]) -> Result[Lease, ioerror.Error] uses net, io, clock, threads {
         let mut cn = if t.secure {
             let protos = if self.opt.h2 { List["h2".bytes(), "http/1.1".bytes()] } else { List["http/1.1".bytes()] }
             let greet = match self.opt.connector {
@@ -902,10 +911,10 @@ impl Client {
                     }
                 }
             }
-            let hello = |s: i32, by: time.Deadline| -> Result[transport.Secure, ioerror.Error] { guarded(stop, Socket(s), || greet(s, by)) }
-            client.connect_unless(t.host.copy(), t.port, self.opt.limits, Some(hello), stop, dl)?
+            let hello = |s: i32, by: time.Deadline| -> Result[transport.Secure, ioerror.Error] { guarded(stop, Socket(s), || greet(s, by))? }
+            client.connect_cancellable(t.host.copy(), t.port, self.opt.limits, Some(hello), stop, dl)?
         } else {
-            client.connect_unless(t.host.copy(), t.port, self.opt.limits, None, stop, dl)?
+            client.connect_cancellable(t.host.copy(), t.port, self.opt.limits, None, stop, dl)?
         }
         if t.secure && http.eq_s(cn.alpn(), "h2") {
             match h2.connect(h2.wire_of_transport(cn.transport()), self.opt.h2_options) {
@@ -944,7 +953,7 @@ const LOOK_MS: i64 = 100
 /// What a call waits on, so what ends its wait: a socket is shut down, streams are reset.
 type Reach = | Socket(fd: i32) | Streams(made: sync.Lock[List[h2.Stream]])
 
-fn is_stopped(stop: Option[task.Token]) -> bool uses clock {
+fn is_stopped(stop: Option[task.CancellationToken]) -> bool uses clock {
     match stop {
         Some(t) => t.is_cancelled()
         None => false
@@ -952,7 +961,7 @@ fn is_stopped(stop: Option[task.Token]) -> bool uses clock {
 }
 
 /// `r`, or why the token ended the call when that is what made it fail.
-fn ended_by[T](stop: Option[task.Token], r: Result[T, ioerror.Error]) -> Result[T, ioerror.Error] uses clock {
+fn ended_by[T](stop: Option[task.CancellationToken], r: Result[T, ioerror.Error]) -> Result[T, ioerror.Error] uses clock {
     if r.is_ok() { return r }
     match stop {
         Some(t) => {
@@ -965,37 +974,40 @@ fn ended_by[T](stop: Option[task.Token], r: Result[T, ioerror.Error]) -> Result[
     }
 }
 
-/// Runs `f`, whose waits end when `stop` does: another task waits for that meanwhile, and cuts `reach`.
-fn guarded[T](stop: Option[task.Token], reach: Reach, f: fn() -> T) -> T uses net, io, clock, threads {
+/// Runs `f`, whose waits end when `stop` does: another task waits for that meanwhile, and cuts `reach`. An error when it did, whatever
+/// `f` made of it: a socket that is shut down looks like the end of a response that has no length.
+fn guarded[T](stop: Option[task.CancellationToken], reach: Reach, f: fn() -> T) -> Result[T, ioerror.Error] uses net, io, clock, threads {
     match stop {
-        None => f()
+        None => Ok(f())
         Some(t) => {
             // a descriptor of its own: `f` may close the socket, and its number may then be another call's
             let own = match reach {
-                Socket(s) => fd.dup(s).unwrap_or(-1)
+                Socket(s) => fd.dup(s)?
                 Streams(_) => -1
             }
             let done: chan.Channel[bool] = chan.bounded(1)
-            let watch = spawn(|| -> () {
+            let watch = spawn(|| -> bool {
                 let first = chan.select(List[done.recv_case(|_x: Option[bool]| false), t.cancel_case(true)], time.never())
-                if first.unwrap_or(false) {
-                    match reach {
-                        Socket(_) => { let _ = net.shutdown(own, net.SHUT_BOTH) }
-                        Streams(made) => made.modify(|inout l: List[h2.Stream]| -> () { for st in l { st.reset(8) } })
-                    }
+                if !first.unwrap_or(false) { return false }
+                match reach {
+                    Socket(_) => { let _ = net.shutdown(own, net.SHUT_BOTH) }
+                    Streams(made) => made.modify(|inout l: List[h2.Stream]| -> () { for st in l { st.reset(8) } })
                 }
+                true
             })
             let r = f()
             done.close()
-            watch.join()
+            let cut = watch.join()
             if own >= 0 { fd.close(own) }
-            r
+            if cut { Err(ended(t)) } else { Ok(r) }
         }
     }
 }
 
+fn ended(t: task.CancellationToken) -> ioerror.Error uses clock { t.stopped(t.reason().unwrap_or(String.from("cancelled"))) }
+
 /// `c.open`, which a token can end; the stream goes to `made`, where `guarded` finds it.
-fn open_stream(c: h2.Client, hs: List[http.Header], end: bool, dl: time.Deadline, stop: Option[task.Token], made: sync.Lock[List[h2.Stream]]) -> Result[h2.Stream, h2.Error] uses io, clock {
+fn open_stream(c: h2.Client, hs: List[http.Header], end: bool, dl: time.Deadline, stop: Option[task.CancellationToken], made: sync.Lock[List[h2.Stream]]) -> Result[h2.Stream, h2.Error] uses io, clock {
     if stop.is_none() { return c.open(hs, end, dl) }
     while true {
         match c.open(hs.copy(), end, dl.earlier(time.after_ms(LOOK_MS))) {
@@ -1055,7 +1067,7 @@ impl Incoming {
 /// two lists, until the body is over).
 type Pipe = { one: List[client.Conn], two: List[h2.Stream], keep_alive: bool, ended: bool, broken: Option[ioerror.Error] }
 
-fn incoming(pipe: Pipe, me: Client, key: List[u8], idle: time.Duration, stop: Option[task.Token]) -> Incoming uses net, io, clock, threads {
+fn incoming(pipe: Pipe, me: Client, key: List[u8], idle: time.Duration, stop: Option[task.CancellationToken]) -> Incoming uses net, io, clock, threads {
     let shared = sync.lock(pipe)
     let pull = |max: usize, dl: time.Deadline| -> Result[List[u8], ioerror.Error] {
         let limit = dl.earlier(time.after(idle))
@@ -1064,14 +1076,22 @@ fn incoming(pipe: Pipe, me: Client, key: List[u8], idle: time.Duration, stop: Op
             None => read()
             Some(t) => {
                 if !t.is_cancelled() {
-                    let r = guarded(stop, shared.modify(|inout p: Pipe| -> Reach { pipe_reach(p) }), read)
-                    if r.is_ok() || !t.is_cancelled() { return r }
+                    match guarded(stop, shared.modify(|inout p: Pipe| -> Reach { pipe_reach(p) }), read) {
+                        Ok(r) => { if r.is_ok() || !t.is_cancelled() { return r } }
+                        Err(e) => {
+                            // (what this read took for the end was the cut)
+                            shared.modify(|inout p: Pipe| -> () {
+                                pipe_close(inout p, me, key.copy(), "the call was cancelled")
+                                p.broken = Some(e.copy())
+                            })
+                            return Err(e)
+                        }
+                    }
                 }
                 // what was there to read is not given any more, and nobody else gets the connection
-                let why = t.stopped(t.reason().unwrap_or(String.from("cancelled")))
                 shared.modify(|inout p: Pipe| -> Result[List[u8], ioerror.Error] {
                     pipe_close(inout p, me, key.copy(), "the call was cancelled")
-                    if p.ended { Ok(List.new()) } else { Err(why) }
+                    if p.ended && p.broken.is_none() { Ok(List.new()) } else { Err(ended(t)) }
                 })
             }
         }
@@ -1178,7 +1198,7 @@ fn discard(b: Incoming) uses net, io, clock, threads {
 }
 
 /// `fetch_h2`, up to the response's head.
-fn open_h2(c: h2.Client, req: http.Request, idle: time.Duration, dl0: time.Deadline, stop: Option[task.Token], made: sync.Lock[List[h2.Stream]]) -> Result[(http.Response, h2.Stream), h2.Error] uses io, clock {
+fn open_h2(c: h2.Client, req: http.Request, idle: time.Duration, dl0: time.Deadline, stop: Option[task.CancellationToken], made: sync.Lock[List[h2.Stream]]) -> Result[(http.Response, h2.Stream), h2.Error] uses io, clock {
     let st = send_h2(c, req, None, idle, dl0, stop, made)?
     let dl = if req.stream.is_some() { time.after(idle) } else { dl0 }
     match st.headers(dl) {
@@ -1256,7 +1276,7 @@ fn conn_specific(n: List[u8]) -> bool {
 }
 
 /// Opens the stream of `req` and sends its body (one in `req.stream` with `idle` for each piece).
-fn send_h2(c: h2.Client, req: http.Request, decode: Option[compression.Limits], idle: time.Duration, dl: time.Deadline, stop: Option[task.Token], made: sync.Lock[List[h2.Stream]]) -> Result[h2.Stream, h2.Error] uses io, clock {
+fn send_h2(c: h2.Client, req: http.Request, decode: Option[compression.Limits], idle: time.Duration, dl: time.Deadline, stop: Option[task.CancellationToken], made: sync.Lock[List[h2.Stream]]) -> Result[h2.Stream, h2.Error] uses io, clock {
     let mut q = req.copy()
     match http.check_headers(q.headers) {
         Ok(z) => {}
@@ -1307,7 +1327,7 @@ fn send_h2(c: h2.Client, req: http.Request, decode: Option[compression.Limits], 
 
 /// One request as a stream of `c`: like `h2.Client.fetch`, with a cap on the body, `Accept-Encoding` and decoding, and the
 /// headers checked as http/1.1 ones are.
-fn fetch_h2(c: h2.Client, req: http.Request, max_body: usize, decode: Option[compression.Limits], idle: time.Duration, dl0: time.Deadline, stop: Option[task.Token], made: sync.Lock[List[h2.Stream]]) -> Result[http.Response, h2.Error] uses io, clock {
+fn fetch_h2(c: h2.Client, req: http.Request, max_body: usize, decode: Option[compression.Limits], idle: time.Duration, dl0: time.Deadline, stop: Option[task.CancellationToken], made: sync.Lock[List[h2.Stream]]) -> Result[http.Response, h2.Error] uses io, clock {
     let st = send_h2(c, req, decode, idle, dl0, stop, made)?
     // after a streamed body the response has the time to itself
     let dl = if req.stream.is_some() { time.after(idle) } else { dl0 }

@@ -252,7 +252,7 @@ impl Server {
     /// Serves connections with `h` until `tok` is cancelled (or expires), then shuts down
     /// gracefully (see the module comment) and returns the counts. Closes the listener.
     /// Err only when the server can't start (no poller, waker or threads).
-    fn serve(self, h: http.Handler, tok: task.Token) -> Result[Stats, ioerror.Error] uses net, io, clock, threads {
+    fn serve(self, h: http.Handler, tok: task.CancellationToken) -> Result[Stats, ioerror.Error] uses net, io, clock, threads {
         let cfg = self.cfg
         let ls = self.ls
         let stop = match poll.waker() {

@@ -127,7 +127,7 @@ Give the call a token of `std.task`, and cancel the token from any task when nob
 
 ```
 let stop = task.root()
-let o = c.open(pool.call("GET", url).with_token(stop))?
+let o = c.open(pool.call("GET", url).with_cancellation(stop))?
 // in the reading task: read until Err with kind Interrupted
 // in any task: stop.cancel()
 ```
@@ -136,6 +136,8 @@ The call ends at once, wherever it is: looking up the name, connecting, the TLS 
 reading the body, which can go on for as long as the server likes (a log tail, server-sent events). `send` works the same way. The
 error has the kind `Interrupted`, or `TimedOut` when the token had a deadline and that passed. A cancelled call is not tried again.
 Its HTTP/1.1 connection is closed; over HTTP/2 only its stream is reset, and the other calls on the connection go on.
+
+A `Source` that waits for its own data, such as a pipe, is not woken by the call: give it the same token.
 
 One token can stop many calls, and a token made with `child()` stops with its parent. While a call with a token waits, a second
 task watches the token. Two waits look at the token every 100 ms instead: for another call that is connecting to the same server,

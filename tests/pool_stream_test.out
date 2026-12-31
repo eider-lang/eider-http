@@ -36,6 +36,11 @@ true
 another's turn: Interrupted
 true
 the first: Interrupted
+until close: Interrupted
+true
+half: half of it
+cut: Interrupted
+cut: Interrupted
 cancelled before: Interrupted
 true
 out of time: TimedOut

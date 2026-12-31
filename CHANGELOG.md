@@ -7,11 +7,11 @@ with (`eider` in eider.toml), the PATCH its own.
 
 Needs Eider 0.12.6.
 
-- New: **a call of the pool client can be cancelled at any point**: `pool.call("GET", url).with_token(token)`, with a `Token` of `std.task`
+- New: **a call of the pool client can be cancelled at any point**: `pool.call("GET", url).with_cancellation(token)`, with a `CancellationToken` of `std.task`
   (#25). `token.cancel()` from any task ends it at once, also while it looks up the name, connects, does the TLS handshake or waits for the
   response, which nothing could end before. The error's kind is `Interrupted`. Over HTTP/2 the other calls on the connection go on.
 - Deprecated: `pool.canceller()` and `Client.open_cancellable`; the compiler says what to write. They now end the call at every point too.
-- New: `client.connect_unless`, `connect_bytes` with a token.
+- New: `client.connect_cancellable`, `connect_bytes` with a token.
 - Breaking for code that builds a `pool.Call` field by field: it has a new field, `stop`; use `pool.call`. `pool.CANCEL_STEP_MS` is gone.
 
 ## 0.12.0

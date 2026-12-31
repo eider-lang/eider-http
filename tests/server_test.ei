@@ -149,7 +149,7 @@ fn closed_by_peer(s: i32, dl: time.Deadline) -> bool uses io, clock {
     false
 }
 
-fn start(cfg: server.Config, tok: task.Token) -> (net.Addr, Task[server.Stats]) uses net, io, clock, threads {
+fn start(cfg: server.Config, tok: task.CancellationToken) -> (net.Addr, Task[server.Stats]) uses net, io, clock, threads {
     let srv = server.listen(loopback(), cfg).unwrap()
     let h = router.handler(app())
     let t = tok

@@ -62,7 +62,7 @@ fn config() -> server.Config {
     c
 }
 
-fn start(srv: server.Server, tok: task.Token) -> Task[server.Stats] uses net, io, clock, threads {
+fn start(srv: server.Server, tok: task.CancellationToken) -> Task[server.Stats] uses net, io, clock, threads {
     let h = handler()
     let t = tok
     spawn(|| -> server.Stats { srv.serve(h, t).unwrap() })

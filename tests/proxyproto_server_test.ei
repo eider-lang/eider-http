@@ -56,7 +56,7 @@ fn handler() -> http.Handler {
     }
 }
 
-fn start(cfg: server.Config, tok: task.Token) -> (net.Addr, Task[server.Stats]) uses net, io, clock, threads {
+fn start(cfg: server.Config, tok: task.CancellationToken) -> (net.Addr, Task[server.Stats]) uses net, io, clock, threads {
     let srv = server.listen(net.ipv4(127, 0, 0, 1, 0), cfg).unwrap()
     let h = handler()
     let t = tok

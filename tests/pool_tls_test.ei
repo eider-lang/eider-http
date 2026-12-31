@@ -26,7 +26,7 @@ fn lit(s: str) -> List[u8] { sys.lit(s) }
 
 fn num(n: i64) -> String { String.from_int(n) }
 
-type Rig = { srv: server.Server, tok: task.Token, th: Task[server.Stats], port: i32 }
+type Rig = { srv: server.Server, tok: task.CancellationToken, th: Task[server.Stats], port: i32 }
 
 fn app(gate: sync.Lock[Map[List[u8], i64]]) -> http.Handler uses clock {
     let mut r = router.new()

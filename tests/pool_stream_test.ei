@@ -214,7 +214,7 @@ fn stopped(label: str, c: pool.Client, call: pool.Call) uses io, net, clock, thr
     let tok = task.root()
     let other = spawn(|| -> () { time.sleep_ms(150); tok.cancel() })
     let soon = time.after_ms(2000)
-    let how = match c.send(call.with_token(tok)) {
+    let how = match c.send(call.with_cancellation(tok)) {
         Ok(x) => num(x.status as i64)
         Err(e) => errkind(e)
     }
@@ -237,7 +237,7 @@ fn silent() uses io, net, clock, threads, fs {
     // a second call waits for the first one's connection
     let first = task.root()
     let th = spawn(|| -> String {
-        match c.send(pool.call("GET", url("https", port, "/x")).with_token(first)) {
+        match c.send(pool.call("GET", url("https", port, "/x")).with_cancellation(first)) {
             Ok(x) => num(x.status as i64)
             Err(e) => errkind(e)
         }
@@ -247,15 +247,43 @@ fn silent() uses io, net, clock, threads, fs {
     first.cancel()
     line("the first", th.join())
 
+    // a response that ends when the connection does: the cut is not taken for its end
+    let ends = net.listener(net.ipv4(127, 0, 0, 1, 0), true).unwrap()
+    let there = url("http", net.local_addr(ends).unwrap().port, "/x")
+    let half = spawn(|| -> () {
+        for _ in 0..(2 as i32) {
+            let c = stream.accept_by(ends, time.after_ms(20000)).unwrap()
+            fd.read_by(c.fd.fd, 4096, time.after_ms(10000)).unwrap()
+            sock.send_by(c.fd.fd, lit("HTTP/1.1 200 OK\r\n\r\nhalf of it"), time.after_ms(10000))
+            let _ = fd.read_by(c.fd.fd, 4096, time.after_ms(10000))
+            fd.close(c.fd.fd)
+        }
+    })
+    stopped("until close", c, pool.call("GET", there))
+    let mid = task.root()
+    let o = c.open(pool.call("GET", there).with_cancellation(mid)).unwrap()
+    let mut b = o.body.copy()
+    line("half", sys.to_string(b.read(100).unwrap()))
+    let later = spawn(|| -> () { time.sleep_ms(100); mid.cancel() })
+    for _ in 0..(2 as i32) {
+        match b.read(100) {
+            Ok(x) => line("read", num(x.len() as i64))
+            Err(e) => line("cut", errkind(e))
+        }
+    }
+    later.join()
+    half.join()
+    fd.close(ends)
+
     let gone = task.root()
     gone.cancel()
     let before = c.stats().opened
-    match c.send(quiet.with_token(gone)) {
+    match c.send(quiet.with_cancellation(gone)) {
         Ok(x) => print("sent")
         Err(e) => line("cancelled before", errkind(e))
     }
     print(c.stats().opened == before)
-    match c.send(quiet.with_token(task.root_until(time.after_ms(100)))) {
+    match c.send(quiet.with_cancellation(task.root_until(time.after_ms(100)))) {
         Ok(x) => print("sent")
         Err(e) => line("out of time", errkind(e))
     }
@@ -283,7 +311,7 @@ fn dripped(cancellable: bool, pause: i64) uses io, net, clock, threads {
     })
     let c = pool.new()
     let call = pool.call("GET", url("http", port, "/x"))
-    let o = if cancellable { c.open(call.with_token(task.root())).unwrap() } else { c.open(call).unwrap() }
+    let o = if cancellable { c.open(call.with_cancellation(task.root())).unwrap() } else { c.open(call).unwrap() }
     let mut b = o.body.copy()
     let mut all: List[u8] = List.new()
     let mut waits = 0
@@ -414,7 +442,7 @@ fn served(label: str, h2on: bool) uses io, net, clock, threads, fs {
 
     // a response that goes on: cancelled, and the connection (h2: just the stream) is given up
     let stop = task.root()
-    let o7 = c.open(pool.call("GET", url("https", port, "/live")).with_token(stop)).unwrap()
+    let o7 = c.open(pool.call("GET", url("https", port, "/live")).with_cancellation(stop)).unwrap()
     let mut b7 = o7.body.copy()
     line("live", sys.to_string(b7.read(100).unwrap()))
     let other = stop

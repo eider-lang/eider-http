@@ -78,7 +78,7 @@ fn start_tls(s: i32, cn: Option[transport.Connector], dl: time.Deadline) -> Resu
     }
 }
 
-fn dial(a: net.Addr, stop: Option[task.Token], dl: time.Deadline) -> Result[i32, ioerror.Error] uses net, io, clock {
+fn dial(a: net.Addr, stop: Option[task.CancellationToken], dl: time.Deadline) -> Result[i32, ioerror.Error] uses net, io, clock {
     let s = net.socket(a.family, net.STREAM, true)?
     match finish_connect(s, a, stop, dl) {
         Ok(b) => {}
@@ -91,7 +91,7 @@ fn dial(a: net.Addr, stop: Option[task.Token], dl: time.Deadline) -> Result[i32,
     Ok(s)
 }
 
-fn finish_connect(s: i32, a: net.Addr, stop: Option[task.Token], dl: time.Deadline) -> Result[bool, ioerror.Error] uses net, io, clock {
+fn finish_connect(s: i32, a: net.Addr, stop: Option[task.CancellationToken], dl: time.Deadline) -> Result[bool, ioerror.Error] uses net, io, clock {
     if net.connect(s, a)? { return Ok(true) }
     let up = match stop {
         None => fd.wait_ready(s, fd.READY_WRITE, dl)?
@@ -482,7 +482,7 @@ pub fn resolve(name: List[u8], port: i32, dl: time.Deadline) -> Result[List[net.
     addresses(name, port, None, dl)
 }
 
-fn addresses(name: List[u8], port: i32, stop: Option[task.Token], dl: time.Deadline) -> Result[List[net.Addr], ioerror.Error] uses net, io, clock {
+fn addresses(name: List[u8], port: i32, stop: Option[task.CancellationToken], dl: time.Deadline) -> Result[List[net.Addr], ioerror.Error] uses net, io, clock {
     if !valid_host(name) { return Err(ioerror.new(ioerror.InvalidInput, "not a valid host name")) }
     if port < 1 || port > 65535 { return Err(ioerror.new(ioerror.InvalidInput, "not a valid port")) }
     match net.parse(name, port) {
@@ -498,7 +498,7 @@ fn addresses(name: List[u8], port: i32, stop: Option[task.Token], dl: time.Deadl
     let service = bytes.from_u64(port as u64)
     let found = match stop {
         None => net.lookup_by(name, service, 0, net.STREAM, dl)?
-        Some(t) => net.lookup_unless(name, service, 0, net.STREAM, t, dl)?
+        Some(t) => net.lookup_cancellable(name, service, 0, net.STREAM, t, dl)?
     }
     if found.len() == 0 { return Err(ioerror.new(ioerror.NotFound, "no address for the host name")) }
     Ok(found)
@@ -506,7 +506,7 @@ fn addresses(name: List[u8], port: i32, stop: Option[task.Token], dl: time.Deadl
 
 /// Resolves `name` and connects to the first address that accepts before `dl`: each attempt
 /// may use an equal share of the time left.
-fn connect_name(name: List[u8], port: i32, stop: Option[task.Token], dl: time.Deadline) -> Result[Dialed, ioerror.Error] uses net, io, clock {
+fn connect_name(name: List[u8], port: i32, stop: Option[task.CancellationToken], dl: time.Deadline) -> Result[Dialed, ioerror.Error] uses net, io, clock {
     let addrs = addresses(name, port, stop, dl)?
     let mut last = ioerror.new(ioerror.NotFound, "no address")
     let mut i: usize = 0
@@ -546,12 +546,12 @@ pub fn connect_host_with(name: str, port: i32, lim: http.Limits, dl: time.Deadli
 /// on every reconnect) before the deadline `dl`, which covers both. The Host header omits the scheme's
 /// default port (80, or 443 over TLS).
 pub fn connect_bytes(name: List[u8], port: i32, lim: http.Limits, connector: Option[transport.Connector], dl: time.Deadline) -> Result[Conn, ioerror.Error] uses net, io, clock {
-    connect_unless(name, port, lim, connector, None, dl)
+    connect_cancellable(name, port, lim, connector, None, dl)
 }
 
 /// `connect_bytes`; the lookup of the name and the connecting also end when `stop` is cancelled or its time is up. (The handshake is the
 /// connector's: it ends when the socket is shut down.)
-pub fn connect_unless(name: List[u8], port: i32, lim: http.Limits, connector: Option[transport.Connector], stop: Option[task.Token], dl: time.Deadline) -> Result[Conn, ioerror.Error] uses net, io, clock {
+pub fn connect_cancellable(name: List[u8], port: i32, lim: http.Limits, connector: Option[transport.Connector], stop: Option[task.CancellationToken], dl: time.Deadline) -> Result[Conn, ioerror.Error] uses net, io, clock {
     let d = connect_name(name, port, stop, dl)?
     let sec = start_tls(d.fd, connector, dl)?
     let literal = net.parse(name, port).is_ok()
