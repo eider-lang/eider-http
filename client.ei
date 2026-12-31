@@ -29,6 +29,7 @@ import core.sys
 import std.bytes
 import std.fd
 import std.net
+import std.task
 import std.ioerror
 import std.time
 import http
@@ -52,7 +53,7 @@ pub fn connect(a: net.Addr, dl: time.Deadline) -> Result[Conn, ioerror.Error] us
 
 /// `connect`, with limits on the responses it will read.
 pub fn connect_with(a: net.Addr, lim: http.Limits, dl: time.Deadline) -> Result[Conn, ioerror.Error] uses net, io, clock {
-    let s = dial(a, dl)?
+    let s = dial(a, None, dl)?
     Ok(Conn(s, a, net.text(a), lim, parse.responses(lim), true, List.new(), 0, None, None, None))
 }
 
@@ -77,9 +78,9 @@ fn start_tls(s: i32, cn: Option[transport.Connector], dl: time.Deadline) -> Resu
     }
 }
 
-fn dial(a: net.Addr, dl: time.Deadline) -> Result[i32, ioerror.Error] uses net, io, clock {
+fn dial(a: net.Addr, stop: Option[task.Token], dl: time.Deadline) -> Result[i32, ioerror.Error] uses net, io, clock {
     let s = net.socket(a.family, net.STREAM, true)?
-    match finish_connect(s, a, dl) {
+    match finish_connect(s, a, stop, dl) {
         Ok(b) => {}
         Err(e) => {
             fd.close(s)
@@ -90,9 +91,13 @@ fn dial(a: net.Addr, dl: time.Deadline) -> Result[i32, ioerror.Error] uses net, 
     Ok(s)
 }
 
-fn finish_connect(s: i32, a: net.Addr, dl: time.Deadline) -> Result[bool, ioerror.Error] uses net, io, clock {
+fn finish_connect(s: i32, a: net.Addr, stop: Option[task.Token], dl: time.Deadline) -> Result[bool, ioerror.Error] uses net, io, clock {
     if net.connect(s, a)? { return Ok(true) }
-    if !fd.wait_ready(s, fd.READY_WRITE, dl)? { return Err(ioerror.new(ioerror.TimedOut, "connect: deadline exceeded")) }
+    let up = match stop {
+        None => fd.wait_ready(s, fd.READY_WRITE, dl)?
+        Some(t) => t.wait_fd(s, fd.READY_WRITE, dl)?
+    }
+    if !up { return Err(ioerror.new(ioerror.TimedOut, "connect: deadline exceeded")) }
     net.connect_result(s)
 }
 
@@ -116,11 +121,11 @@ impl Conn {
         if !self.open {
             if self.name.len() > 0 {
                 // made from a name: ask again, the address may have changed
-                let s = connect_name(self.name, self.port, dl)?
+                let s = connect_name(self.name, self.port, None, dl)?
                 self.fd = s.fd
                 self.addr = s.addr
             } else {
-                self.fd = dial(self.addr, dl)?
+                self.fd = dial(self.addr, None, dl)?
             }
             self.sec = start_tls(self.fd, self.connector, dl)?
             self.parser = parse.responses(self.lim)
@@ -474,6 +479,10 @@ pub fn host_header_for(name: List[u8], port: i32, dflt: i32) -> List[u8] {
 
 /// The addresses of `name` (a literal is itself; a name is looked up before `dl`).
 pub fn resolve(name: List[u8], port: i32, dl: time.Deadline) -> Result[List[net.Addr], ioerror.Error] uses net, io, clock {
+    addresses(name, port, None, dl)
+}
+
+fn addresses(name: List[u8], port: i32, stop: Option[task.Token], dl: time.Deadline) -> Result[List[net.Addr], ioerror.Error] uses net, io, clock {
     if !valid_host(name) { return Err(ioerror.new(ioerror.InvalidInput, "not a valid host name")) }
     if port < 1 || port > 65535 { return Err(ioerror.new(ioerror.InvalidInput, "not a valid port")) }
     match net.parse(name, port) {
@@ -486,15 +495,19 @@ pub fn resolve(name: List[u8], port: i32, dl: time.Deadline) -> Result[List[net.
     }
     // a colon means an IPv6 literal, and it did not parse
     if bytes.find_byte(name, 58, 0).is_some() { return Err(ioerror.new(ioerror.InvalidInput, "not a valid host name")) }
-    let found = net.lookup_by(name, bytes.from_u64(port as u64), 0, net.STREAM, dl)?
+    let service = bytes.from_u64(port as u64)
+    let found = match stop {
+        None => net.lookup_by(name, service, 0, net.STREAM, dl)?
+        Some(t) => net.lookup_unless(name, service, 0, net.STREAM, t, dl)?
+    }
     if found.len() == 0 { return Err(ioerror.new(ioerror.NotFound, "no address for the host name")) }
     Ok(found)
 }
 
 /// Resolves `name` and connects to the first address that accepts before `dl`: each attempt
 /// may use an equal share of the time left.
-fn connect_name(name: List[u8], port: i32, dl: time.Deadline) -> Result[Dialed, ioerror.Error] uses net, io, clock {
-    let addrs = resolve(name, port, dl)?
+fn connect_name(name: List[u8], port: i32, stop: Option[task.Token], dl: time.Deadline) -> Result[Dialed, ioerror.Error] uses net, io, clock {
+    let addrs = addresses(name, port, stop, dl)?
     let mut last = ioerror.new(ioerror.NotFound, "no address")
     let mut i: usize = 0
     for a in addrs {
@@ -502,9 +515,12 @@ fn connect_name(name: List[u8], port: i32, dl: time.Deadline) -> Result[Dialed, 
         i += 1
         let share = time.after(time.nanos(dl.remaining().as_ns() / (left as i64)))
         let attempt = if left == 1 { dl } else { share.earlier(dl) }
-        match dial(a, attempt) {
+        match dial(a, stop, attempt) {
             Ok(s) => { return Ok(Dialed(s, a)) }
-            Err(e) => { last = e }
+            Err(e) => {
+                last = e
+                if stop.is_some() && stop.unwrap().is_cancelled() { break }
+            }
         }
     }
     Err(last)
@@ -519,7 +535,7 @@ pub fn connect_host(name: str, port: i32, dl: time.Deadline) -> Result[Conn, ioe
 /// `connect_host`, with limits on the responses it will read.
 pub fn connect_host_with(name: str, port: i32, lim: http.Limits, dl: time.Deadline) -> Result[Conn, ioerror.Error] uses net, io, clock {
     let n = sys.lit(name)
-    let d = connect_name(n, port, dl)?
+    let d = connect_name(n, port, None, dl)?
     // an address literal is reconnected without the resolver; a name is resolved again
     let literal = net.parse(n, port).is_ok()
     Ok(Conn(d.fd, d.addr, host_header(n, port), lim, parse.responses(lim), true, if literal { List.new() } else { n }, port, None, None, None))
@@ -530,7 +546,13 @@ pub fn connect_host_with(name: str, port: i32, lim: http.Limits, dl: time.Deadli
 /// on every reconnect) before the deadline `dl`, which covers both. The Host header omits the scheme's
 /// default port (80, or 443 over TLS).
 pub fn connect_bytes(name: List[u8], port: i32, lim: http.Limits, connector: Option[transport.Connector], dl: time.Deadline) -> Result[Conn, ioerror.Error] uses net, io, clock {
-    let d = connect_name(name, port, dl)?
+    connect_unless(name, port, lim, connector, None, dl)
+}
+
+/// `connect_bytes`; the lookup of the name and the connecting also end when `stop` is cancelled or its time is up. (The handshake is the
+/// connector's: it ends when the socket is shut down.)
+pub fn connect_unless(name: List[u8], port: i32, lim: http.Limits, connector: Option[transport.Connector], stop: Option[task.Token], dl: time.Deadline) -> Result[Conn, ioerror.Error] uses net, io, clock {
+    let d = connect_name(name, port, stop, dl)?
     let sec = start_tls(d.fd, connector, dl)?
     let literal = net.parse(name, port).is_ok()
     let dflt = if connector.is_some() { 443 } else { 80 }

@@ -52,7 +52,7 @@ fn drain(inout body: pool.Incoming, max: usize) -> (List[u8], String) uses io, c
             }
             Err(e) => {
                 let mut why = String.from("")
-                why.push_str(if e.kind == ioerror.UnexpectedEof { "UnexpectedEof" } else if e.kind == ioerror.InvalidData { "InvalidData" } else if e.kind == ioerror.TimedOut { "TimedOut" } else if e.kind == ioerror.NotConnected { "NotConnected" } else { "Other" })
+                why.push_str(if e.kind == ioerror.UnexpectedEof { "UnexpectedEof" } else if e.kind == ioerror.InvalidData { "InvalidData" } else if e.kind == ioerror.TimedOut { "TimedOut" } else if e.kind == ioerror.NotConnected { "NotConnected" } else if e.kind == ioerror.Interrupted { "Interrupted" } else { "Other" })
                 return (all, why)
             }
         }
@@ -153,10 +153,12 @@ fn slow() uses io, net, clock, threads {
 // ---- cancelling from another task, and framing that arrives a byte at a time
 
 fn errkind(e: ioerror.Error) -> String {
-    String.from(if e.kind == ioerror.TimedOut { "TimedOut" } else if e.kind == ioerror.NotConnected { "NotConnected" } else { "Other" })
+    String.from(if e.kind == ioerror.TimedOut { "TimedOut" } else if e.kind == ioerror.NotConnected { "NotConnected" } else if e.kind == ioerror.Interrupted { "Interrupted" } else { "Other" })
 }
 
+/// (with the older `open_cancellable`)
 /// A server that sends `head` and then nothing, holding the connection until the client gives it up.
+@[allow(deprecated)]
 fn cancelled() uses io, net, clock, threads {
     print("-- cancel")
     let ls = net.listener(net.ipv4(127, 0, 0, 1, 0), true).unwrap()
@@ -207,6 +209,60 @@ fn cancelled() uses io, net, clock, threads {
     c.close()
 }
 
+/// Sends `call`, which another task cancels a little later: how it ended, and whether that was soon.
+fn stopped(label: str, c: pool.Client, call: pool.Call) uses io, net, clock, threads {
+    let tok = task.root()
+    let other = spawn(|| -> () { time.sleep_ms(150); tok.cancel() })
+    let soon = time.after_ms(2000)
+    let how = match c.send(call.with_token(tok)) {
+        Ok(x) => num(x.status as i64)
+        Err(e) => errkind(e)
+    }
+    other.join()
+    line(label, how)
+    print(!soon.expired())
+}
+
+/// A server that takes connections and never says a word: a token ends the call in each of its waits.
+fn silent() uses io, net, clock, threads, fs {
+    print("-- a token")
+    let ls = net.listener(net.ipv4(127, 0, 0, 1, 0), true).unwrap()
+    let port = net.local_addr(ls).unwrap().port
+    let trust = secure.client_roots_pem(fs.read(sys.lit("tests/pki/root.pem")).unwrap()).unwrap()
+    let c = pool.new().with_tls(trust)
+    let quiet = pool.call("GET", url("http", port, "/x")).with_timeout(time.seconds(20))
+    stopped("no head", c, quiet)
+    stopped("no handshake", c, pool.call("GET", url("https", port, "/x")).with_timeout(time.seconds(20)))
+
+    // a second call waits for the first one's connection
+    let first = task.root()
+    let th = spawn(|| -> String {
+        match c.send(pool.call("GET", url("https", port, "/x")).with_token(first)) {
+            Ok(x) => num(x.status as i64)
+            Err(e) => errkind(e)
+        }
+    })
+    time.sleep_ms(50)
+    stopped("another's turn", c, pool.call("GET", url("https", port, "/x")))
+    first.cancel()
+    line("the first", th.join())
+
+    let gone = task.root()
+    gone.cancel()
+    let before = c.stats().opened
+    match c.send(quiet.with_token(gone)) {
+        Ok(x) => print("sent")
+        Err(e) => line("cancelled before", errkind(e))
+    }
+    print(c.stats().opened == before)
+    match c.send(quiet.with_token(task.root_until(time.after_ms(100)))) {
+        Ok(x) => print("sent")
+        Err(e) => line("out of time", errkind(e))
+    }
+    c.close()
+    fd.close(ls)
+}
+
 /// The response's framing is cut at every byte, with a pause longer than a read's deadline (and, for
 /// the cancellable body, than its step) inside: each read that timed out is taken up again.
 fn dripped(cancellable: bool, pause: i64) uses io, net, clock, threads {
@@ -227,7 +283,7 @@ fn dripped(cancellable: bool, pause: i64) uses io, net, clock, threads {
     })
     let c = pool.new()
     let call = pool.call("GET", url("http", port, "/x"))
-    let o = if cancellable { c.open_cancellable(call, pool.canceller()).unwrap() } else { c.open(call).unwrap() }
+    let o = if cancellable { c.open(call.with_token(task.root())).unwrap() } else { c.open(call).unwrap() }
     let mut b = o.body.copy()
     let mut all: List[u8] = List.new()
     let mut waits = 0
@@ -270,6 +326,7 @@ fn app() -> http.Handler uses io, clock {
         x.stream = Some(http.Stream(endless, false))
         x
     })
+    r.get("/late", |q: http.Request| -> http.Response { time.sleep_ms(3000); http.text(200, "late") })
     r.get("/hello", |q: http.Request| -> http.Response { http.text(200, "hello") })
     r.get("/moved", |q: http.Request| -> http.Response {
         let mut x = http.text(302, "see there")
@@ -356,8 +413,8 @@ fn served(label: str, h2on: bool) uses io, net, clock, threads, fs {
     line("empty", how6)
 
     // a response that goes on: cancelled, and the connection (h2: just the stream) is given up
-    let stop = pool.canceller()
-    let o7 = c.open_cancellable(pool.call("GET", url("https", port, "/live")), stop).unwrap()
+    let stop = task.root()
+    let o7 = c.open(pool.call("GET", url("https", port, "/live")).with_token(stop)).unwrap()
     let mut b7 = o7.body.copy()
     line("live", sys.to_string(b7.read(100).unwrap()))
     let other = stop
@@ -374,6 +431,15 @@ fn served(label: str, h2on: bool) uses io, net, clock, threads, fs {
     line("then", sys.to_string(c.get(url("https", port, "/hello")).unwrap().body))
     line("opened", num(c.stats().opened))
 
+    // cancelled before the head, while another call goes on
+    let o8 = c.open(pool.call("GET", url("https", port, "/big"))).unwrap()
+    stopped("no head yet", c, pool.call("GET", url("https", port, "/late")))
+    let mut b8 = o8.body.copy()
+    let (got8, how8) = drain(inout b8, 65536)
+    line("the other call", how8)
+    print(right(got8))
+    line("opened", num(c.stats().opened))
+
     c.close()
     tok.cancel()
     let z = th.join()
@@ -383,6 +449,7 @@ fn main() uses io, net, clock, threads, fs {
     hostile()
     slow()
     cancelled()
+    silent()
     print("-- a byte at a time")
     dripped(false, 15)
     dripped(true, 130)

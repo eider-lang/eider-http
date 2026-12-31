@@ -28,6 +28,17 @@ cancelled: NotConnected
 true
 again: NotConnected
 server saw the close: 1
+-- a token
+no head: Interrupted
+true
+no handshake: Interrupted
+true
+another's turn: Interrupted
+true
+the first: Interrupted
+cancelled before: Interrupted
+true
+out of time: TimedOut
 -- a byte at a time
 body: abcde
 true
@@ -49,9 +60,14 @@ redirected: hello
 head bytes: 0
 empty: end
 live: tick
-cancelled: NotConnected
+cancelled: Interrupted
 then: hello
 opened: 11
+no head yet: Interrupted
+true
+the other call: end
+true
+opened: 12
 -- https, h2
 protocol: 20
 big: end
@@ -68,6 +84,11 @@ redirected: hello
 head bytes: 0
 empty: end
 live: tick
-cancelled: NotConnected
+cancelled: Interrupted
 then: hello
+opened: 1
+no head yet: Interrupted
+true
+the other call: end
+true
 opened: 1

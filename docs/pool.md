@@ -121,19 +121,28 @@ final URL) and `redirects` (how many were followed): `resp.get_ctx("url")`.
   a client goes (an opened response's body holds one), its idle and h2 connections are closed too.
 - Response `version` is 10 or 11 over HTTP/1.x and 20 over h2.
 
-A response that goes on for as long as the server likes (a log tail, server-sent events) is stopped from another task with a
-`Cancel`:
+## Cancelling a call
+
+Give the call a token of `std.task`, and cancel the token from any task when nobody needs the answer any more:
 
 ```
-let stop = pool.canceller()
-let o = c.open_cancellable(pool.call("GET", url), stop)?
-// in the reading task: read until Err with kind NotConnected
+let stop = task.root()
+let o = c.open(pool.call("GET", url).with_token(stop))?
+// in the reading task: read until Err with kind Interrupted
 // in any task: stop.cancel()
 ```
 
-A read that is waiting returns within `CANCEL_STEP_MS` (100 ms) and the reading task gives up the connection (HTTP/1.1) or
-resets the stream (h2). The wait for the response's head is not interrupted. Without it, `close` is for the reading task only
-and waits for a read to return.
+The call ends at once, wherever it is: looking up the name, connecting, the TLS handshake, sending, waiting for the response, or
+reading the body, which can go on for as long as the server likes (a log tail, server-sent events). `send` works the same way. The
+error has the kind `Interrupted`, or `TimedOut` when the token had a deadline and that passed. A cancelled call is not tried again.
+Its HTTP/1.1 connection is closed; over HTTP/2 only its stream is reset, and the other calls on the connection go on.
+
+One token can stop many calls, and a token made with `child()` stops with its parent. While a call with a token waits, a second
+task watches the token. Two waits look at the token every 100 ms instead: for another call that is connecting to the same server,
+and for a free HTTP/2 stream.
+
+`Incoming.close` is for the reading task only, and waits for a read to return. `pool.canceller()` and `open_cancellable` are the
+older way; they still work, and the compiler warns about them.
 
 ## Cookies
 

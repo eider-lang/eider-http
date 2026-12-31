@@ -23,7 +23,7 @@
 
 ```sh
 eider new hello && cd hello
-eider add http --git https://github.com/eider-lang/eider-http.git --version 0.12.0
+eider add http --git https://github.com/eider-lang/eider-http.git --version 0.12.1
 ```
 
 It grants http what the package uses: `clock`, `fs`, `io`, `net` and `threads`. Then `import http` and the modules you need, such as
