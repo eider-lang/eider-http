@@ -52,7 +52,7 @@ import http.compress
 import compression.codec as codec
 
 /// Settings; `options()` has the defaults.
-pub type Options = {
+type Options = {
     index: List[u8],
     spa: Option[List[u8]],
     well_known: bool,
@@ -64,7 +64,7 @@ pub type Options = {
 
 /// `index.html`, no SPA fallback, no dot files, 16 MiB, hashed names cached for a year
 /// (`immutable`), the rest revalidated (`no-cache`).
-pub fn options() -> Options {
+fn options() -> Options {
     Options(sys.lit("index.html"), None, false, 16777216, sys.lit("public, max-age=31536000, immutable"), sys.lit("no-cache"), false)
 }
 
@@ -107,7 +107,7 @@ impl Options {
 
 /// The segments of a request path (the router's `*path`) if every one may be served, else None.
 /// See the module comment for the rules.
-pub fn clean_path(rel: List[u8], well_known: bool) -> Option[List[List[u8]]] {
+fn clean_path(rel: List[u8], well_known: bool) -> Option[List[List[u8]]] {
     if rel.len() > 4096 { return None }
     if !utf8.valid(rel) { return None }
     let mut out: List[List[u8]] = List.new()
@@ -136,7 +136,7 @@ pub fn clean_path(rel: List[u8], well_known: bool) -> Option[List[List[u8]]] {
 
 // ---- content
 
-fn ext_of(name: List[u8]) -> List[u8] {
+private fn ext_of(name: List[u8]) -> List[u8] {
     match bytes.rfind_byte(name, 46) {
         Some(i) => http.lower(bytes.slice(name, i + 1, name.len()))
         None => List.new()
@@ -144,7 +144,7 @@ fn ext_of(name: List[u8]) -> List[u8] {
 }
 
 /// The media type of a file name by its extension.
-pub fn media_type(name: List[u8]) -> List[u8] {
+fn media_type(name: List[u8]) -> List[u8] {
     let e = ext_of(name)
     for (x, t) in [("html", "text/html; charset=utf-8"), ("htm", "text/html; charset=utf-8"), ("css", "text/css; charset=utf-8"), ("js", "text/javascript; charset=utf-8"), ("mjs", "text/javascript; charset=utf-8"), ("json", "application/json"), ("map", "application/json"), ("wasm", "application/wasm"), ("txt", "text/plain; charset=utf-8"), ("md", "text/markdown; charset=utf-8"), ("csv", "text/csv; charset=utf-8"), ("xml", "application/xml"), ("svg", "image/svg+xml"), ("png", "image/png"), ("jpg", "image/jpeg"), ("jpeg", "image/jpeg"), ("gif", "image/gif"), ("webp", "image/webp"), ("avif", "image/avif"), ("ico", "image/x-icon"), ("woff", "font/woff"), ("woff2", "font/woff2"), ("ttf", "font/ttf"), ("otf", "font/otf"), ("pdf", "application/pdf"), ("webmanifest", "application/manifest+json"), ("mp4", "video/mp4"), ("webm", "video/webm"), ("mp3", "audio/mpeg"), ("wav", "audio/wav"), ("zip", "application/zip"), ("gz", "application/gzip")] {
         if bytes.eq(e, sys.lit(x)) { return sys.lit(t) }
@@ -152,11 +152,11 @@ pub fn media_type(name: List[u8]) -> List[u8] {
     sys.lit("application/octet-stream")
 }
 
-fn is_hex(c: u8) -> bool { (c >= 48 && c <= 57) || (c >= 97 && c <= 102) || (c >= 65 && c <= 70) }
+private fn is_hex(c: u8) -> bool { (c >= 48 && c <= 57) || (c >= 97 && c <= 102) || (c >= 65 && c <= 70) }
 
 /// Whether a file name carries a content hash: a token between `.`, `-` or `_` of 8 or more hex
 /// digits that has both digits and letters (`app.3f2a9c1b.js`; not `20240101` or `deadbeef`).
-pub fn is_hashed(name: List[u8]) -> bool {
+fn is_hashed(name: List[u8]) -> bool {
     let mut run: usize = 0
     let mut digits = false
     let mut letters = false
@@ -184,7 +184,7 @@ pub fn is_hashed(name: List[u8]) -> bool {
     false
 }
 
-fn hex32(v: u64) -> List[u8] {
+private fn hex32(v: u64) -> List[u8] {
     let mut out: List[u8] = List.new()
     let mut shift: i32 = 28
     while shift >= 0 {
@@ -196,7 +196,7 @@ fn hex32(v: u64) -> List[u8] {
 }
 
 /// A strong ETag for content: `"<length hex>-<fnv1a>-<djb2-ish>"`.
-pub fn etag(data: List[u8]) -> List[u8] {
+fn etag(data: List[u8]) -> List[u8] {
     let mut a: u64 = 2166136261
     let mut b: u64 = 5381
     for c in data {
@@ -214,7 +214,7 @@ pub fn etag(data: List[u8]) -> List[u8] {
 }
 
 /// Whether an `If-None-Match` value matches `tag` (weak comparison; `*` matches).
-pub fn none_match(value: List[u8], tag: List[u8]) -> bool {
+fn none_match(value: List[u8], tag: List[u8]) -> bool {
     for item in http.list_items(value) {
         if bytes.eq(item, sys.lit("*")) { return true }
         let w = if bytes.starts_with(item, sys.lit("W/")) { bytes.slice(item, 2, item.len()) } else { item }
@@ -226,10 +226,10 @@ pub fn none_match(value: List[u8], tag: List[u8]) -> bool {
 // ---- serving
 
 /// A directory served: the canonical root (ending in "/") and the options.
-pub type Dir = { root: List[u8], opts: Options }
+type Dir = { root: List[u8], opts: Options }
 
 /// Opens `root` (a directory) for serving. Err if it does not exist or is not a directory.
-pub fn dir(root: str, opts: Options) -> Result[Dir, ioerror.Error] uses fs {
+fn dir(root: str, opts: Options) -> Result[Dir, ioerror.Error] uses fs {
     let canon = fs.canonical(sys.lit(root))?
     if !fs.is_dir(canon) { return Err(ioerror.new(ioerror.InvalidInput, "static: the root is not a directory")) }
     if bytes.find_byte(opts.index, 47, 0).is_some() || opts.index.len() == 0 { return Err(ioerror.new(ioerror.InvalidInput, "static: the index is a file name")) }
@@ -247,7 +247,7 @@ pub fn dir(root: str, opts: Options) -> Result[Dir, ioerror.Error] uses fs {
     Ok(Dir(r, opts))
 }
 
-fn inside(d: Dir, canon: List[u8]) -> bool {
+private fn inside(d: Dir, canon: List[u8]) -> bool {
     // the root with its trailing slash; the root itself is `canon` without it
     if bytes.starts_with(canon, d.root) { return true }
     let mut me = canon.copy()
@@ -256,7 +256,7 @@ fn inside(d: Dir, canon: List[u8]) -> bool {
 }
 
 /// The regular file at `segs` under the root, resolved through symlinks, if it is inside the root.
-fn locate(d: Dir, segs: List[List[u8]]) -> Option[List[u8]] uses fs {
+private fn locate(d: Dir, segs: List[List[u8]]) -> Option[List[u8]] uses fs {
     let mut p = d.root.copy()
     let mut first = true
     for s in segs {
@@ -272,7 +272,7 @@ fn locate(d: Dir, segs: List[List[u8]]) -> Option[List[u8]] uses fs {
     Some(canon)
 }
 
-fn read_file(d: Dir, canon: List[u8]) -> Option[List[u8]] uses fs {
+private fn read_file(d: Dir, canon: List[u8]) -> Option[List[u8]] uses fs {
     match fs.kind(canon) {
         fs.File => {}
         _ => { return None }
@@ -286,11 +286,11 @@ fn read_file(d: Dir, canon: List[u8]) -> Option[List[u8]] uses fs {
     }
 }
 
-fn not_found() -> http.Response { http.error_response(404) }
+private fn not_found() -> http.Response { http.error_response(404) }
 
 /// The gzip sibling of the file at `canon` when `with_precompressed` is on, the client allows gzip
 /// and the sibling is a regular file inside the root.
-fn gz_sibling(d: Dir, req: http.Request, canon: List[u8]) -> Option[List[u8]] uses fs {
+private fn gz_sibling(d: Dir, req: http.Request, canon: List[u8]) -> Option[List[u8]] uses fs {
     if !d.opts.precompressed { return None }
     match codec.negotiate(compress.joined(req.headers, "accept-encoding"), List[codec.Gzip]) {
         Some(f) => {}
@@ -305,11 +305,11 @@ fn gz_sibling(d: Dir, req: http.Request, canon: List[u8]) -> Option[List[u8]] us
 }
 
 /// The response for the file `canon` (read as `data`): the gzip sibling when there is one to send.
-fn serve_file(d: Dir, req: http.Request, name: List[u8], canon: List[u8], data: List[u8]) -> http.Response uses fs {
+private fn serve_file(d: Dir, req: http.Request, name: List[u8], canon: List[u8], data: List[u8]) -> http.Response uses fs {
     file_response(d, req, name, data, gz_sibling(d, req, canon))
 }
 
-fn file_response(d: Dir, req: http.Request, name: List[u8], plain: List[u8], gz: Option[List[u8]]) -> http.Response {
+private fn file_response(d: Dir, req: http.Request, name: List[u8], plain: List[u8], gz: Option[List[u8]]) -> http.Response {
     let data = match gz {
         Some(g) => g
         None => plain
@@ -381,7 +381,7 @@ impl Dir {
 }
 
 /// 301 to the same path with a slash (the request path was validated: it starts with one `/`).
-fn slash_redirect(req: http.Request) -> http.Response {
+private fn slash_redirect(req: http.Request) -> http.Response {
     if req.path.len() < 2 || req.path[0] != 47 || req.path[1] == 47 { return not_found() }
     let mut loc = req.path.copy()
     loc.push(47)
@@ -395,7 +395,7 @@ fn slash_redirect(req: http.Request) -> http.Response {
 }
 
 /// The SPA fallback for a missing path: its last segment has no extension.
-fn spa(d: Dir, req: http.Request, segs: List[List[u8]]) -> http.Response uses fs {
+private fn spa(d: Dir, req: http.Request, segs: List[List[u8]]) -> http.Response uses fs {
     match d.opts.spa {
         Some(f) => {
             if !bytes.eq(req.method, sys.lit("GET") ) && !bytes.eq(req.method, sys.lit("HEAD")) { return not_found() }
@@ -420,7 +420,7 @@ fn spa(d: Dir, req: http.Request, segs: List[List[u8]]) -> http.Response uses fs
 
 /// Adds `GET <prefix>/*path` to `r`, serving `root`. `prefix` is "" (everything), or
 /// "/assets" (not ending in a slash). Err when the root cannot be served (`dir`).
-pub fn mount(inout r: router.Router, prefix: str, root: str, opts: Options) -> Result[(), ioerror.Error] uses fs {
+fn mount(inout r: router.Router, prefix: str, root: str, opts: Options) -> Result[(), ioerror.Error] uses fs {
     let d = dir(root, opts)?
     r.route_bytes(sys.lit("GET"), bytes.concat(sys.lit(prefix), sys.lit("/*path")), d.handler("path"))
     Ok(())

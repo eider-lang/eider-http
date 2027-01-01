@@ -294,7 +294,7 @@ fn wire_bytes(s: List[u8]) -> List[u8] {
 
 /// Malformed requests (`\n` CRLF, `~` bare LF, `^` bare CR, `` ` `` 0x01, `@` 0x7F, `$` 0x80).
 /// Each must be refused.
-pub fn corpus() -> List[List[u8]] {
+fn corpus() -> List[List[u8]] {
     let mut all: List[List[u8]] = List.new()
     all.push(sys.lit("GET / HTTP/1.1~Host: a~~"))
     all.push(sys.lit("GET / HTTP/1.1\nHost: a~\n"))

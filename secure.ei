@@ -52,7 +52,7 @@ import http.transport
 import http.ws
 
 /// A TLS session on a socket as the functions http needs from it (http/transport).
-pub fn wrap(c: conn.Conn[stream.Fd]) -> transport.Secure uses io, clock {
+fn wrap(c: conn.Conn[stream.Fd]) -> transport.Secure uses io, clock {
     let alpn = match c.negotiated_alpn() {
         Some(a) => a
         None => List.new()
@@ -91,7 +91,7 @@ pub fn wrap(c: conn.Conn[stream.Fd]) -> transport.Secure uses io, clock {
 /// What a TLS server is configured with. Make one with `server_from_files`, `server_from_pem`,
 /// `server_from_der` or `server(identity)`, change it with the `with_...` methods, and take its
 /// `acceptor()`.
-pub type ServerTls = {
+type ServerTls = {
     identity: config.Identity,
     client_auth: config.ClientAuth,
     handshake_timeout: time.Duration,
@@ -102,23 +102,23 @@ pub type ServerTls = {
 
 /// A server with `identity` (certificate chain, leaf first, and its private key; eider-tls' `config.identity_from_pem`),
 /// no client certificates, a 10 s handshake deadline and at most 128 handshakes at once.
-pub fn server(identity: config.Identity) -> ServerTls {
+fn server(identity: config.Identity) -> ServerTls {
     ServerTls(identity, config.NoClientAuth, time.seconds(10), 128, false)
 }
 
 /// From the PEM text of the chain (every CERTIFICATE block, leaf first) and of the private key (PKCS#8, SEC1 or
 /// PKCS#1; Ed25519, P-256, P-384 and RSA 2048 to 8192 bits). Err if the key is not the first certificate's.
-pub fn server_from_pem(chain_pem: List[u8], key_pem: List[u8]) -> Result[ServerTls, String] {
+fn server_from_pem(chain_pem: List[u8], key_pem: List[u8]) -> Result[ServerTls, String] {
     Ok(server(config.identity_from_pem(chain_pem, key_pem)?))
 }
 
 /// From two PEM files.
-pub fn server_from_files(chain_path: String, key_path: String) -> Result[ServerTls, ioerror.Error] uses fs {
+fn server_from_files(chain_path: String, key_path: String) -> Result[ServerTls, ioerror.Error] uses fs {
     Ok(server(config.identity_from_files(chain_path, key_path)?))
 }
 
 /// From DER: the certificates (leaf first) and the private key (PKCS#8, SEC1 or PKCS#1, found by trying each).
-pub fn server_from_der(chain: List[List[u8]], key_der: List[u8]) -> Result[ServerTls, String] {
+fn server_from_der(chain: List[List[u8]], key_der: List[u8]) -> Result[ServerTls, String] {
     let mut chain_pem: List[u8] = List.new()
     for c in chain { bytes.append(inout chain_pem, pem.encode("CERTIFICATE", c)) }
     let label = if keyfile.from_pkcs8(key_der).is_ok() {
@@ -196,13 +196,13 @@ impl ServerTls {
 
 /// Replaces the certificate of a running server (its `Acceptor`, from `ServerTls.acceptor`) with PEM text: the connections
 /// accepted afterwards use it. Err (and nothing changes) if the PEM is not a chain and a key that go together.
-pub fn reload(a: transport.Acceptor, chain_pem: List[u8], key_pem: List[u8]) -> Result[(), ioerror.Error] {
+fn reload(a: transport.Acceptor, chain_pem: List[u8], key_pem: List[u8]) -> Result[(), ioerror.Error] {
     let f = a.reload
     f(chain_pem, key_pem)
 }
 
 /// `reload` from two files (a certificate renewed on disk, on SIGHUP or on a timer of the program's choosing).
-pub fn reload_files(a: transport.Acceptor, chain_path: String, key_path: String) -> Result[(), ioerror.Error] uses fs {
+fn reload_files(a: transport.Acceptor, chain_path: String, key_path: String) -> Result[(), ioerror.Error] uses fs {
     let c = fs.read(chain_path.bytes())?
     let k = fs.read(key_path.bytes())?
     reload(a, c, k)
@@ -212,19 +212,19 @@ pub fn reload_files(a: transport.Acceptor, chain_path: String, key_path: String)
 
 /// What an https client trusts. `client_system()`, `client_roots_pem(pem)` or the test-only
 /// `client_insecure_skip_verify_for_tests()`.
-pub type ClientTls = {
+type ClientTls = {
     roots: x509.Store,
     verify: config.Verify,
     identity: Option[config.Identity]
 }
 
 /// Verifies servers against the operating system's CA bundle (`/etc/pki/tls/certs/ca-bundle.crt`, `/etc/ssl/certs/ca-certificates.crt`, ...; read once, here).
-pub fn client_system() -> Result[ClientTls, ioerror.Error] uses fs {
+fn client_system() -> Result[ClientTls, ioerror.Error] uses fs {
     Ok(ClientTls(x509.system_store()?, config.Full, None))
 }
 
 /// Verifies servers against exactly the roots in `roots_pem`.
-pub fn client_roots_pem(roots_pem: List[u8]) -> Result[ClientTls, String] {
+fn client_roots_pem(roots_pem: List[u8]) -> Result[ClientTls, String] {
     let st = x509.store_from_pem(roots_pem)?
     if st.roots.len() == 0 { return Err(String.from("secure: no certificate in the roots PEM")) }
     Ok(ClientTls(st, config.Full, None))
@@ -233,7 +233,7 @@ pub fn client_roots_pem(roots_pem: List[u8]) -> Result[ClientTls, String] {
 /// Verifies nothing about the server's certificate: any server, including an attacker in the middle, is accepted
 /// (the handshake's own signatures are still checked). FOR TESTS ONLY; never reachable from `client_system` or
 /// `client_roots_pem`.
-pub fn client_insecure_skip_verify_for_tests() -> ClientTls {
+fn client_insecure_skip_verify_for_tests() -> ClientTls {
     ClientTls(x509.empty_store(), config.Insecure, None)
 }
 
@@ -266,22 +266,22 @@ impl ClientTls {
 }
 
 /// Connects to `name:port` over TLS before `dl` (TCP and the handshake together).
-pub fn connect_host(name: str, port: i32, tls: ClientTls, dl: time.Deadline) -> Result[client.Conn, ioerror.Error] uses net, io, clock {
+fn connect_host(name: str, port: i32, tls: ClientTls, dl: time.Deadline) -> Result[client.Conn, ioerror.Error] uses net, io, clock {
     connect_host_with(name, port, tls, http.limits(), dl)
 }
 
 /// `connect_host`, with limits on the responses it will read.
-pub fn connect_host_with(name: str, port: i32, tls: ClientTls, lim: http.Limits, dl: time.Deadline) -> Result[client.Conn, ioerror.Error] uses net, io, clock {
+fn connect_host_with(name: str, port: i32, tls: ClientTls, lim: http.Limits, dl: time.Deadline) -> Result[client.Conn, ioerror.Error] uses net, io, clock {
     let n = sys.lit(name)
     client.connect_bytes(n, port, lim, Some(tls.connector(n)), dl)
 }
 
 /// A URL split for the client.
-pub type Url = { secure: bool, ws: bool, host: List[u8], port: i32, target: List[u8] }
+type Url = { secure: bool, ws: bool, host: List[u8], port: i32, target: List[u8] }
 
 /// Splits (`url` is bytes: `"https://...".bytes()` or `sys.lit(...)`) `http://`, `https://`, `ws://` or `wss://` URLs: host (a name, IPv4 or `[IPv6]`), optional port (80/443
 /// by scheme), and the rest as the request target (`/` when empty). No user info, no fragment.
-pub fn parse_url(b: List[u8]) -> Result[Url, String] {
+fn parse_url(b: List[u8]) -> Result[Url, String] {
     let mut rest: List[u8] = List.new()
     let mut secure = false
     let mut isws = false
@@ -332,7 +332,7 @@ pub fn parse_url(b: List[u8]) -> Result[Url, String] {
     Ok(Url(secure, isws, host, port, target))
 }
 
-fn port_of(p: List[u8]) -> Result[i32, String] {
+private fn port_of(p: List[u8]) -> Result[i32, String] {
     if p.len() == 0 || p.len() > 5 { return Err(String.from("secure: bad port in the URL")) }
     let mut n: i32 = 0
     for ch in p {
@@ -345,19 +345,19 @@ fn port_of(p: List[u8]) -> Result[i32, String] {
 
 /// Connects to the host of `url`: TLS for `https` and `wss` (verified as `tls` says), plain TCP for `http` and `ws`.
 /// The request is yours: `c.request(http.request("GET", target), dl)`.
-pub fn connect_url(url: List[u8], tls: ClientTls, dl: time.Deadline) -> Result[client.Conn, ioerror.Error] uses net, io, clock {
+fn connect_url(url: List[u8], tls: ClientTls, dl: time.Deadline) -> Result[client.Conn, ioerror.Error] uses net, io, clock {
     connect_url_with(url, tls, http.limits(), dl)
 }
 
 /// `connect_url`, with limits on the responses it will read.
-pub fn connect_url_with(url: List[u8], tls: ClientTls, lim: http.Limits, dl: time.Deadline) -> Result[client.Conn, ioerror.Error] uses net, io, clock {
+fn connect_url_with(url: List[u8], tls: ClientTls, lim: http.Limits, dl: time.Deadline) -> Result[client.Conn, ioerror.Error] uses net, io, clock {
     let u = parse_url(url).map_err(ioerror.invalid_input)?
     if u.secure { return client.connect_bytes(u.host, u.port, lim, Some(tls.connector(u.host)), dl) }
     client.connect_bytes(u.host, u.port, lim, None, dl)
 }
 
 /// One GET of `url` on a new connection, closed afterwards. A redirect answer is returned as it is.
-pub fn get_url(url: List[u8], tls: ClientTls, dl: time.Deadline) -> Result[http.Response, ioerror.Error] uses net, io, clock {
+fn get_url(url: List[u8], tls: ClientTls, dl: time.Deadline) -> Result[http.Response, ioerror.Error] uses net, io, clock {
     let u = parse_url(url).map_err(ioerror.invalid_input)?
     let mut c = connect_url(url, tls, dl)?
     let mut r = http.request("GET", u.target)
@@ -368,7 +368,7 @@ pub fn get_url(url: List[u8], tls: ClientTls, dl: time.Deadline) -> Result[http.
 }
 
 /// A WebSocket client for `wss://` (TLS) or `ws://` URLs, handshake included.
-pub fn dial_ws(url: List[u8], tls: ClientTls, protocols: List[List[u8]], dl: time.Deadline) -> Result[ws.Client, ioerror.Error] uses net, io, clock {
+fn dial_ws(url: List[u8], tls: ClientTls, protocols: List[List[u8]], dl: time.Deadline) -> Result[ws.Client, ioerror.Error] uses net, io, clock {
     let u = parse_url(url).map_err(ioerror.invalid_input)?
     let c = connect_url(url, tls, dl)?
     ws.dial_conn(c, u.target, protocols, dl)
@@ -377,7 +377,7 @@ pub fn dial_ws(url: List[u8], tls: ClientTls, protocols: List[List[u8]], dl: tim
 /// HTTP/2 over TLS: connects to `name:port` offering ALPN `h2` only, verifies the server against `tls` and the host
 /// name, and starts HTTP/2 on the session (`Err` when the server did not select `h2`). Streams are opened on the
 /// `Client` (`open`, or `fetch` for a buffered request).
-pub fn connect_h2(name: str, port: i32, tls: ClientTls, opt: h2.Options, dl: time.Deadline) -> Result[h2.Client, ioerror.Error] uses net, io, clock, threads {
+fn connect_h2(name: str, port: i32, tls: ClientTls, opt: h2.Options, dl: time.Deadline) -> Result[h2.Client, ioerror.Error] uses net, io, clock, threads {
     let nm = name.bytes()
     let cn = client.connect_bytes(nm, port, http.limits(), Some(tls.connector_alpn(nm, List["h2".bytes()])), dl)?
     if !http.eq_s(cn.alpn(), "h2") {

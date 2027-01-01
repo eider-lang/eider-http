@@ -22,10 +22,10 @@ import std.io
 import http
 
 /// A client of one handler, with the headers it adds to every request.
-pub type Client = { h: http.Handler, headers: List[http.Header], peer: List[u8] }
+type Client = { h: http.Handler, headers: List[http.Header], peer: List[u8] }
 
 /// A client for `h` that behaves like a connection from `127.0.0.1`.
-pub fn client(h: http.Handler) -> Client {
+fn client(h: http.Handler) -> Client {
     let mut hs: List[http.Header] = List.new()
     hs.push(http.Header(sys.lit("Host"), sys.lit("test.invalid")))
     Client(h, hs, sys.lit("127.0.0.1"))
@@ -93,20 +93,20 @@ impl Client {
     }
 }
 
-fn ctype(content_type: str) -> List[http.Header] {
+private fn ctype(content_type: str) -> List[http.Header] {
     let mut hs: List[http.Header] = List.new()
     hs.push(http.Header(sys.lit("Content-Type"), sys.lit(content_type)))
     hs
 }
 
 /// A response header by name (case-insensitive).
-pub fn header(r: http.Response, name: str) -> Option[List[u8]] { http.find(r.headers, sys.lit(name)) }
+fn header(r: http.Response, name: str) -> Option[List[u8]] { http.find(r.headers, sys.lit(name)) }
 
 /// The body as text.
-pub fn text(r: http.Response) -> String { sys.to_string(r.body) }
+fn text(r: http.Response) -> String { sys.to_string(r.body) }
 
 /// Whether the response has this status and, when `content_type` is not empty, that media type.
-pub fn is(r: http.Response, status: i32, content_type: str) -> bool {
+fn is(r: http.Response, status: i32, content_type: str) -> bool {
     if r.status != status { return false }
     if content_type.len() == 0 { return true }
     match http.find(r.headers, sys.lit("Content-Type")) {

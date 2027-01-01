@@ -62,7 +62,7 @@ import compression.codec as codec
 import http
 
 /// The response settings; `options()` has the defaults, `with_...` returns a changed copy.
-pub type Options = {
+type Options = {
     level: i32,
     zstd: bool,
     zstd_level: i32,
@@ -71,11 +71,11 @@ pub type Options = {
     skip: fn(http.Request, http.Response) -> bool,
 }
 
-fn never_skip(req: http.Request, resp: http.Response) -> bool { false }
+private fn never_skip(req: http.Request, resp: http.Response) -> bool { false }
 
 /// gzip/deflate level 6, no zstd, bodies of at least 1024 bytes, the media types of the module
 /// comment, nothing excepted.
-pub fn options() -> Options {
+fn options() -> Options {
     let mut ts: List[List[u8]] = List.new()
     for t in ["text/*", "application/json", "application/*+json", "application/xml", "application/*+xml", "application/javascript", "application/x-javascript", "image/svg+xml"] {
         ts.push(sys.lit(t))
@@ -122,7 +122,7 @@ impl Options {
 
 /// Marks `resp` as never to be compressed by `responses`, whatever the client accepts (the
 /// mark is in `Response.ctx`; it is never sent).
-pub fn never(resp: http.Response) -> http.Response {
+fn never(resp: http.Response) -> http.Response {
     let mut r = resp.copy()
     r.set_ctx("compress", sys.lit("never"))
     r
@@ -132,7 +132,7 @@ pub fn never(resp: http.Response) -> http.Response {
 
 /// Whether the media type `mt` (lowercased, no parameters) matches `pat`: equal, or `pat` has
 /// one `*` and `mt` starts with what is before it and ends with what is after it.
-pub fn type_matches(pat: List[u8], mt: List[u8]) -> bool {
+fn type_matches(pat: List[u8], mt: List[u8]) -> bool {
     match bytes.find_byte(pat, 42, 0) {
         None => bytes.eq(http.lower(pat), mt)
         Some(i) => {
@@ -144,7 +144,7 @@ pub fn type_matches(pat: List[u8], mt: List[u8]) -> bool {
     }
 }
 
-fn allowed(o: Options, resp: http.Response) -> bool {
+private fn allowed(o: Options, resp: http.Response) -> bool {
     match resp.header("content-type") {
         None => false
         Some(v) => {
@@ -159,10 +159,10 @@ fn allowed(o: Options, resp: http.Response) -> bool {
 
 // ---- responses
 
-fn is_method(m: List[u8], name: str) -> bool { bytes.eq(m, sys.lit(name)) }
+private fn is_method(m: List[u8], name: str) -> bool { bytes.eq(m, sys.lit(name)) }
 
 /// The values of every header field called `name`, joined with commas.
-pub fn joined(hs: List[http.Header], name: str) -> List[u8] {
+fn joined(hs: List[http.Header], name: str) -> List[u8] {
     let key = sys.lit(name)
     let mut out: List[u8] = List.new()
     for h in hs {
@@ -174,14 +174,14 @@ pub fn joined(hs: List[http.Header], name: str) -> List[u8] {
     out
 }
 
-fn replaced(hs: List[http.Header], name: str, value: List[u8]) -> List[http.Header] {
+private fn replaced(hs: List[http.Header], name: str, value: List[u8]) -> List[http.Header] {
     let mut out = http.without(hs, sys.lit(name))
     out.push(http.Header(sys.lit(name), value))
     out
 }
 
 /// `W/` in front of a strong ETag.
-fn weakened(hs: List[http.Header]) -> List[http.Header] {
+private fn weakened(hs: List[http.Header]) -> List[http.Header] {
     let mut out: List[http.Header] = List.new()
     for h in hs {
         if http.eq_ci(h.name, sys.lit("etag")) && !bytes.starts_with(h.value, sys.lit("W/")) {
@@ -193,7 +193,7 @@ fn weakened(hs: List[http.Header]) -> List[http.Header] {
     out
 }
 
-fn with_vary(r: http.Response) -> http.Response {
+private fn with_vary(r: http.Response) -> http.Response {
     if http.has_token(r.headers, sys.lit("vary"), sys.lit("accept-encoding")) || http.has_token(r.headers, sys.lit("vary"), sys.lit("*")) { return r }
     let mut out = r.copy()
     out.set_header("Vary", sys.lit("Accept-Encoding"))
@@ -202,7 +202,7 @@ fn with_vary(r: http.Response) -> http.Response {
 
 /// Whether the response could be compressed at all, whatever the request accepts: the status,
 /// the headers and the type (not the size).
-fn candidate(o: Options, req: http.Request, resp: http.Response) -> bool {
+private fn candidate(o: Options, req: http.Request, resp: http.Response) -> bool {
     let st = resp.status
     if st < 200 || st == 204 || st == 205 || st == 206 || st == 304 { return false }
     if resp.stream.is_some() && resp.stream.unwrap().raw { return false }
@@ -218,7 +218,7 @@ fn candidate(o: Options, req: http.Request, resp: http.Response) -> bool {
     !skip(req, resp)
 }
 
-fn offered(o: Options) -> List[codec.Format] {
+private fn offered(o: Options) -> List[codec.Format] {
     let mut fs: List[codec.Format] = List.new()
     if o.zstd { fs.push(codec.Zstd) }
     fs.push(codec.Gzip)
@@ -226,21 +226,21 @@ fn offered(o: Options) -> List[codec.Format] {
     fs
 }
 
-fn event_stream(resp: http.Response) -> bool {
+private fn event_stream(resp: http.Response) -> bool {
     match resp.header("content-type") {
         Some(v) => bytes.eq(http.media_type(v), sys.lit("text/event-stream"))
         None => false
     }
 }
 
-fn level_for(o: Options, f: codec.Format) -> i32 {
+private fn level_for(o: Options, f: codec.Format) -> i32 {
     match f {
         codec.Zstd => o.zstd_level
         _ => o.level
     }
 }
 
-fn wrap_headers(r: http.Response, f: codec.Format) -> http.Response {
+private fn wrap_headers(r: http.Response, f: codec.Format) -> http.Response {
     let mut out = r.copy()
     out.headers = weakened(r.headers)
     out.headers = http.without(out.headers, sys.lit("content-encoding"))
@@ -250,7 +250,7 @@ fn wrap_headers(r: http.Response, f: codec.Format) -> http.Response {
 }
 
 /// The coding of the codec for `f` as the response's compressed form, or `resp` itself.
-fn encode_response(o: Options, f: codec.Format, resp: http.Response) -> http.Response {
+private fn encode_response(o: Options, f: codec.Format, resp: http.Response) -> http.Response {
     let packed = codec.encode(f, resp.body, level_for(o, f))
     if packed.len() >= resp.body.len() { return resp }
     let mut out = wrap_headers(resp, f)
@@ -258,12 +258,12 @@ fn encode_response(o: Options, f: codec.Format, resp: http.Response) -> http.Res
     out
 }
 
-fn pieces_error(e: compression.Error) -> ioerror.Error {
+private fn pieces_error(e: compression.Error) -> ioerror.Error {
     ioerror.new(ioerror.Other, String.from("compress: encoder failed"))
 }
 
 /// A chunked response whose pieces are compressed as the producer sends them.
-fn encode_stream(o: Options, f: codec.Format, flush_each: bool, stm: http.Stream) -> http.Stream {
+private fn encode_stream(o: Options, f: codec.Format, flush_each: bool, stm: http.Stream) -> http.Stream {
     let run = stm.run
     let level = level_for(o, f)
     let go = |dx: http.Duplex| -> () {
@@ -303,7 +303,7 @@ fn encode_stream(o: Options, f: codec.Format, flush_each: bool, stm: http.Stream
 
 /// What `responses` does to one response (module comment); `req` is the request that was
 /// answered.
-pub fn compress_response(o: Options, req: http.Request, resp: http.Response) -> http.Response {
+fn compress_response(o: Options, req: http.Request, resp: http.Response) -> http.Response {
     if !candidate(o, req, resp) { return resp }
     let small = resp.stream.is_none() && resp.body.len() < o.min_size
     if small { return resp }
@@ -325,17 +325,17 @@ pub fn compress_response(o: Options, req: http.Request, resp: http.Response) -> 
 }
 
 /// The middleware: `h`'s responses compressed as the module comment says.
-pub fn responses(o: Options, h: http.Handler) -> http.Handler {
+fn responses(o: Options, h: http.Handler) -> http.Handler {
     |req: http.Request| -> http.Response { compress_response(o, req, h(req)) }
 }
 
 // ---- decoding
 
 /// A refusal: the status to answer with (a request) and what is wrong.
-pub type Failure = { status: i32, message: String }
+type Failure = { status: i32, message: String }
 
 /// The status for a decoding error: 413 for a bomb, 415 for what is not supported, 400 else.
-pub fn status_of(e: compression.Error) -> i32 {
+fn status_of(e: compression.Error) -> i32 {
     match e.kind {
         compression.TooLarge => 413
         compression.RatioExceeded => 413
@@ -345,9 +345,9 @@ pub fn status_of(e: compression.Error) -> i32 {
     }
 }
 
-fn failure(status: i32, why: str) -> Failure { Failure(status, String.from(why)) }
+private fn failure(status: i32, why: str) -> Failure { Failure(status, String.from(why)) }
 
-fn from_error(e: compression.Error) -> Failure {
+private fn from_error(e: compression.Error) -> Failure {
     let mut m = String.from("compressed body: ")
     m.append(e.message.copy())
     Failure(status_of(e), m)
@@ -355,7 +355,7 @@ fn from_error(e: compression.Error) -> Failure {
 
 /// The codings to undo, outermost last applied first: `Content-Encoding`'s (`identity` dropped), or
 /// for `transfer` the `Transfer-Encoding`'s without the final `chunked`.
-pub fn codings(hs: List[http.Header], transfer: bool) -> List[List[u8]] {
+fn codings(hs: List[http.Header], transfer: bool) -> List[List[u8]] {
     let mut items = http.list_items(joined(hs, if transfer { "transfer-encoding" } else { "content-encoding" }))
     if transfer && items.len() > 0 && http.eq_ci(items[items.len() - 1], sys.lit("chunked")) {
         items = bytes_prefix(items, items.len() - 1)
@@ -367,7 +367,7 @@ pub fn codings(hs: List[http.Header], transfer: bool) -> List[List[u8]] {
     out
 }
 
-fn bytes_prefix(xs: List[List[u8]], n: usize) -> List[List[u8]] {
+private fn bytes_prefix(xs: List[List[u8]], n: usize) -> List[List[u8]] {
     let mut out: List[List[u8]] = List.new()
     for i in 0..n { out.push(xs[i]) }
     out
@@ -375,7 +375,7 @@ fn bytes_prefix(xs: List[List[u8]], n: usize) -> List[List[u8]] {
 
 /// The format of the one coding `cs` names, None when there is none; Err for several or one
 /// that is not supported (415).
-pub fn format_for(cs: List[List[u8]]) -> Result[Option[codec.Format], Failure] {
+fn format_for(cs: List[List[u8]]) -> Result[Option[codec.Format], Failure] {
     if cs.len() == 0 { return Ok(None) }
     if cs.len() > 1 { return Err(failure(415, "more than one content coding")) }
     match codec.format_of(cs[0]) {
@@ -385,7 +385,7 @@ pub fn format_for(cs: List[List[u8]]) -> Result[Option[codec.Format], Failure] {
 }
 
 /// Decodes a whole body in format `f` under `lim`.
-pub fn decode_body(f: codec.Format, body: List[u8], lim: compression.Limits) -> Result[List[u8], Failure] {
+fn decode_body(f: codec.Format, body: List[u8], lim: compression.Limits) -> Result[List[u8], Failure] {
     match codec.decode(f, body, lim) {
         Ok(b) => Ok(b)
         Err(e) => Err(from_error(e))
@@ -395,7 +395,7 @@ pub fn decode_body(f: codec.Format, body: List[u8], lim: compression.Limits) -> 
 /// Request or response headers after a body was decoded: the coding header gone (for the
 /// transfer codings, `Transfer-Encoding` is just `chunked`) and `Content-Length` the new length
 /// where there was one.
-fn decoded_headers(hs: List[http.Header], transfer: bool, n: usize) -> List[http.Header] {
+private fn decoded_headers(hs: List[http.Header], transfer: bool, n: usize) -> List[http.Header] {
     let mut out: List[http.Header] = List.new()
     if transfer {
         out = replaced(hs, "transfer-encoding", sys.lit("chunked"))
@@ -411,7 +411,7 @@ fn decoded_headers(hs: List[http.Header], transfer: bool, n: usize) -> List[http
 /// Undoes the coding (`Content-Encoding`, or for `transfer` the transfer coding) of a request's
 /// body under `lim`: the request as the handler should see it, or the response to send instead
 /// (413, 415, 400; a plain error response, which `middleware.problems` turns into problem+json).
-pub fn decode_request(req: http.Request, transfer: bool, lim: compression.Limits) -> Result[http.Request, http.Response] {
+fn decode_request(req: http.Request, transfer: bool, lim: compression.Limits) -> Result[http.Request, http.Response] {
     let f = match format_for(codings(req.headers, transfer)) {
         Ok(Some(x)) => x
         Ok(None) => { return Ok(req) }
@@ -439,7 +439,7 @@ pub fn decode_request(req: http.Request, transfer: bool, lim: compression.Limits
     Ok(out)
 }
 
-fn refusal(fl: Failure) -> http.Response {
+private fn refusal(fl: Failure) -> http.Response {
     let mut r = http.error_response(fl.status)
     r.keep_alive = false
     r
@@ -447,7 +447,7 @@ fn refusal(fl: Failure) -> http.Response {
 
 /// The middleware: request bodies with a `Content-Encoding` decoded under `lim` (module
 /// comment). Put it inside rate limiting and outside the router.
-pub fn requests(lim: compression.Limits, h: http.Handler) -> http.Handler {
+fn requests(lim: compression.Limits, h: http.Handler) -> http.Handler {
     |req: http.Request| -> http.Response {
         match decode_request(req, false, lim) {
             Ok(r) => h(r)
@@ -458,16 +458,16 @@ pub fn requests(lim: compression.Limits, h: http.Handler) -> http.Handler {
 
 // ---- a streamed body, decoded as it is read
 
-type Dec = { d: codec.Decoder, pending: List[u8], done: bool, failed: Option[ioerror.Error], inner: http.Pull }
+private type Dec = { d: codec.Decoder, pending: List[u8], done: bool, failed: Option[ioerror.Error], inner: http.Pull }
 
-fn fail_of(f: Failure) -> ioerror.Error {
+private fn fail_of(f: Failure) -> ioerror.Error {
     let mut m = String.from_int(f.status as i64)
     m.push_str(" ")
     m.append(f.message.copy())
     ioerror.new(ioerror.InvalidData, m)
 }
 
-fn pull_decoded(inout s: Dec, max: usize, dl: time.Deadline) -> Result[List[u8], ioerror.Error] {
+private fn pull_decoded(inout s: Dec, max: usize, dl: time.Deadline) -> Result[List[u8], ioerror.Error] {
     while true {
         if s.pending.len() > 0 {
             let n = if s.pending.len() < max { s.pending.len() } else { max }
@@ -507,7 +507,7 @@ fn pull_decoded(inout s: Dec, max: usize, dl: time.Deadline) -> Result[List[u8],
     Err(ioerror.new(ioerror.Other, "unreachable"))
 }
 
-fn decoding_body(b: http.Body, f: codec.Format, lim: compression.Limits) -> http.Body {
+private fn decoding_body(b: http.Body, f: codec.Format, lim: compression.Limits) -> http.Body {
     let st = sync.lock(Dec(codec.decoder(f, lim), List.new(), false, None, b.pull))
     http.Body(|max: usize, dl: time.Deadline| -> Result[List[u8], ioerror.Error] {
         st.modify(|inout s: Dec| -> Result[List[u8], ioerror.Error] { pull_decoded(inout s, max, dl) })
@@ -518,7 +518,7 @@ fn decoding_body(b: http.Body, f: codec.Format, lim: compression.Limits) -> http
 
 /// Undoes the `Content-Encoding` and the transfer coding of a response (the client's, with
 /// `Conn.with_decoding`) under `lim`: the response with the plain body and no coding headers.
-pub fn decode_response(resp: http.Response, lim: compression.Limits) -> Result[http.Response, String] {
+fn decode_response(resp: http.Response, lim: compression.Limits) -> Result[http.Response, String] {
     let mut out = resp.copy()
     for transfer in [true, false] {
         let f = match format_for(codings(out.headers, transfer)) {

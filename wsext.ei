@@ -27,12 +27,12 @@ import http
 /// The parameters in force for one connection, from the negotiation.
 /// `server_no_takeover`/`client_no_takeover`: that side's compressor starts every message anew;
 /// `client_bits`: the `client_max_window_bits` the server echoes (0: none).
-pub type Params = { server_no_takeover: bool, client_no_takeover: bool, client_bits: i32 }
+type Params = { server_no_takeover: bool, client_no_takeover: bool, client_bits: i32 }
 
 /// One extension offer, parsed: `pmd` is true for permessage-deflate; `valid` false when a parameter is
 /// unknown, repeated, or has a wrong value (`why` says); `client_bits_offered`: the offer had
 /// `client_max_window_bits`, with `client_bits` its value (0: no value).
-pub type Offer = {
+type Offer = {
     pmd: bool,
     valid: bool,
     why: String,
@@ -43,9 +43,9 @@ pub type Offer = {
     client_bits: i32,
 }
 
-fn offer_none() -> Offer { Offer(false, true, String.from(""), false, false, 0, false, 0) }
+private fn offer_none() -> Offer { Offer(false, true, String.from(""), false, false, 0, false, 0) }
 
-fn bits_value(v: List[u8]) -> i32 {
+private fn bits_value(v: List[u8]) -> i32 {
     if v.len() == 0 || v.len() > 2 { return 0 }
     let mut n: i32 = 0
     for ch in v {
@@ -56,13 +56,13 @@ fn bits_value(v: List[u8]) -> i32 {
     n
 }
 
-fn unquote(v: List[u8]) -> List[u8] {
+private fn unquote(v: List[u8]) -> List[u8] {
     if v.len() >= 2 && v[0] == 34 && v[v.len() - 1] == 34 { return bytes.slice(v, 1, v.len() - 1) }
     v
 }
 
 /// Parses one element of a `Sec-WebSocket-Extensions` value ("permessage-deflate; client_max_window_bits=12").
-pub fn parse_offer(item: List[u8]) -> Offer {
+fn parse_offer(item: List[u8]) -> Offer {
     let parts = bytes.split(item, 59)
     let name = http.lower(http.trim_ows(parts[0]))
     if !bytes.eq(name, sys.lit("permessage-deflate")) { return offer_none() }
@@ -113,7 +113,7 @@ pub fn parse_offer(item: List[u8]) -> Offer {
 }
 
 /// The values of every `Sec-WebSocket-Extensions` header of `hs`, split at commas.
-pub fn extension_items(hs: List[http.Header]) -> List[List[u8]] {
+fn extension_items(hs: List[http.Header]) -> List[List[u8]] {
     let mut out: List[List[u8]] = List.new()
     for h in hs {
         if http.eq_s(http.lower(h.name), "sec-websocket-extensions") {
@@ -124,13 +124,13 @@ pub fn extension_items(hs: List[http.Header]) -> List[List[u8]] {
 }
 
 /// What a server answers.
-pub type Accepted = { params: Params, header: List[u8] }
+type Accepted = { params: Params, header: List[u8] }
 
 /// The server's side of the negotiation: the first permessage-deflate offer in `items` (see
 /// `extension_items`) that is valid and asks for nothing we cannot do. `force_no_takeover` makes the
 /// server ask for no context takeover in both directions (the client must then comply). None: no
 /// extension (the response has no `Sec-WebSocket-Extensions`).
-pub fn negotiate_server(items: List[List[u8]], force_no_takeover: bool) -> Option[Accepted] {
+fn negotiate_server(items: List[List[u8]], force_no_takeover: bool) -> Option[Accepted] {
     for it in items {
         let o = parse_offer(it)
         if !o.pmd || !o.valid { continue }
@@ -153,7 +153,7 @@ pub fn negotiate_server(items: List[List[u8]], force_no_takeover: bool) -> Optio
 
 /// The offer a client sends: plain permessage-deflate, with `client_no_context_takeover` and
 /// `server_no_context_takeover` when `no_takeover` asks for them.
-pub fn client_offer(no_takeover: bool) -> List[u8] {
+fn client_offer(no_takeover: bool) -> List[u8] {
     let mut h = sys.lit("permessage-deflate")
     if no_takeover { bytes.append(inout h, sys.lit("; client_no_context_takeover; server_no_context_takeover")) }
     h
@@ -163,7 +163,7 @@ pub fn client_offer(no_takeover: bool) -> List[u8] {
 /// None when it has no extensions, `Err` when it names an extension we did not offer or parameters we
 /// cannot honour (`client_max_window_bits`, which `client_offer` does not offer: our encoder's window is
 /// fixed), else the Params.
-pub fn parse_response(items: List[List[u8]]) -> Result[Option[Params], String] {
+fn parse_response(items: List[List[u8]]) -> Result[Option[Params], String] {
     if items.len() == 0 { return Ok(None) }
     if items.len() > 1 { return Err(String.from("the server accepted more than one extension")) }
     let o = parse_offer(items[0])
@@ -177,19 +177,19 @@ pub fn parse_response(items: List[List[u8]]) -> Result[Option[Params], String] {
 
 /// The receiving half: an inflater, `reset` for no context takeover, `max` the decompressed size cap
 /// per message.
-pub type Rx = { inf: deflate.Inflater, reset: bool, max: usize }
+type Rx = { inf: deflate.Inflater, reset: bool, max: usize }
 
 /// The sending half: a deflater, its `level`, `reset` for no context takeover, and `min`, the shortest
 /// message worth compressing.
-pub type Tx = { def: deflate.Deflater, level: i32, reset: bool, min: usize }
+type Tx = { def: deflate.Deflater, level: i32, reset: bool, min: usize }
 
-fn per_message(max: usize, base: u64) -> compression.Limits { compression.Limits(base + (max as u64), 0, 0, 0, 65536) }
+private fn per_message(max: usize, base: u64) -> compression.Limits { compression.Limits(base + (max as u64), 0, 0, 0, 65536) }
 
 /// A receiving half for messages of at most `max` bytes.
-pub fn rx(reset: bool, max: usize) -> Rx { Rx(deflate.inflater(per_message(max, 0)), reset, max) }
+fn rx(reset: bool, max: usize) -> Rx { Rx(deflate.inflater(per_message(max, 0)), reset, max) }
 
 /// A sending half at `level` (-1: the default).
-pub fn tx(level: i32, reset: bool, min: usize) -> Tx { Tx(deflate.deflater(level), level, reset, min) }
+fn tx(level: i32, reset: bool, min: usize) -> Tx { Tx(deflate.deflater(level), level, reset, min) }
 
 impl Rx {
     /// The message that `data` (a compressed message with its final `00 00 ff ff` removed) holds, which
@@ -234,14 +234,14 @@ impl Tx {
 
 /// `Rx.inflate` on the half held in `slot` (a List of zero or one: how a connection keeps an optional
 /// half it mutates in place): None when there is none.
-pub fn rx_inflate(inout slot: List[Rx], data: List[u8]) -> Option[Result[List[u8], compression.Error]] {
+fn rx_inflate(inout slot: List[Rx], data: List[u8]) -> Option[Result[List[u8], compression.Error]] {
     if slot.len() == 0 { return None }
     Some(slot[0].inflate(data))
 }
 
 /// `Tx.deflate` on the half in `slot`, when there is one and it wants a message of `data.len()` bytes:
 /// Some(compressed); None: send the message as it is.
-pub fn tx_deflate(inout slot: List[Tx], data: List[u8]) -> Option[List[u8]] {
+fn tx_deflate(inout slot: List[Tx], data: List[u8]) -> Option[List[u8]] {
     if slot.len() == 0 { return None }
     if !slot[0].wants(data.len()) { return None }
     match slot[0].deflate(data) {

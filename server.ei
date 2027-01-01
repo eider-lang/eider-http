@@ -79,7 +79,7 @@ import http.h2
 import http.proxyproto
 import compression
 
-pub type Config = {
+type Config = {
     workers: usize,
     queue: usize,
     idle_timeout: time.Duration,
@@ -115,11 +115,11 @@ pub type Config = {
 /// None: off, as before; `Some(proxyproto.options(trust))`: every accepted connection opens with a HAProxy PROXY header (v1 or v2) from a
 /// trusted address, read before TLS and before the first request, and the client address it names is `Request.peer` (http/proxyproto, docs/ops.md). `watch`
 /// true: a handler that waits long can ask whether its client is still there (`wait_or_gone`).
-pub fn config() -> Config {
+fn config() -> Config {
     Config(10000, 64, time.seconds(5), time.seconds(10), time.seconds(10), 1000, http.limits(), true, no_plan, Some(logging.new(logging.Error)), 0, None, None, None, None, false)
 }
 
-fn no_plan(method: List[u8], path: List[u8]) -> http.Plan { http.Plan(0, false) }
+private fn no_plan(method: List[u8], path: List[u8]) -> http.Plan { http.Plan(0, false) }
 
 /// What a server did, counted over its life.
 /// `connections`: accepted and handed to a worker; `rejected`: answered 503 because the
@@ -127,30 +127,30 @@ fn no_plan(method: List[u8], path: List[u8]) -> http.Plan { http.Plan(0, false) 
 /// that didn't arrive in time (408) or a response that couldn't be written in time; `traps`:
 /// handlers (or response producers) that trapped and were contained (answered 500); `tls_failed`:
 /// connections whose TLS handshake failed or timed out (they were closed; never counted in `requests`).
-pub type Stats = { connections: i64, rejected: i64, requests: i64, bad: i64, timeouts: i64, traps: i64, tls_failed: i64 }
+type Stats = { connections: i64, rejected: i64, requests: i64, bad: i64, timeouts: i64, traps: i64, tls_failed: i64 }
 
-pub type Shared = { stats: Stats }
+type Shared = { stats: Stats }
 
 /// What the server shares between its tasks without a lock on the per-request path: the stop flag
 /// (set once, read with one atomic load), the two counters a request touches (handled, and
 /// connections waiting for a slot), and the parkers of the live connections, which the stop
 /// unparks so that a connection parked in a wait wakes at once (`fd.wait_ready_or_unpark`: one
 /// registration with the poller per wait, where a waker descriptor for the stop would be two).
-type Live = { flag: atomic.Atomic, reqs: atomic.Atomic, waiting: atomic.Atomic, pks: sync.Lock[Map[i64, sync.Parker]] }
+private type Live = { flag: atomic.Atomic, reqs: atomic.Atomic, waiting: atomic.Atomic, pks: sync.Lock[Map[i64, sync.Parker]] }
 
-fn live() -> Live { Live(atomic.new(0), atomic.new(0), atomic.new(0), sync.lock(Map.new())) }
+private fn live() -> Live { Live(atomic.new(0), atomic.new(0), atomic.new(0), sync.lock(Map.new())) }
 
 /// The counters and the connection registry, as the tasks hold them.
-type Hub = { lock: sync.Lock[Shared], live: Live }
+private type Hub = { lock: sync.Lock[Shared], live: Live }
 
 /// What one connection sees of the stop: the flag, and its own parker.
-type Sig = { flag: atomic.Atomic, pk: sync.Parker }
+private type Sig = { flag: atomic.Atomic, pk: sync.Parker }
 
 /// A listening server (bound, not yet serving).
-pub type Server = { ls: i32, addr: net.Addr, cfg: Config, sh: Hub }
+type Server = { ls: i32, addr: net.Addr, cfg: Config, sh: Hub }
 
 /// Binds and listens on `a` (port 0: any free port; `addr()` says which).
-pub fn listen(a: net.Addr, cfg: Config) -> Result[Server, ioerror.Error] uses net, io {
+fn listen(a: net.Addr, cfg: Config) -> Result[Server, ioerror.Error] uses net, io {
     if cfg.workers == 0 || cfg.queue == 0 { return Err(ioerror.new(ioerror.InvalidInput, "server: workers and queue must be at least 1")) }
     let ls = net.listener(a, true)?
     match net.local_addr(ls) {
@@ -162,7 +162,7 @@ pub fn listen(a: net.Addr, cfg: Config) -> Result[Server, ioerror.Error] uses ne
     }
 }
 
-fn bump(sh: Hub, what: i32) {
+private fn bump(sh: Hub, what: i32) {
     if what == 2 {
         let n = sh.live.reqs.add(1, atomic.Relaxed)
         return
@@ -185,29 +185,29 @@ fn bump(sh: Hub, what: i32) {
     })
 }
 
-fn waiting(sh: Hub) -> i64 { sh.live.waiting.load(atomic.Relaxed) }
+private fn waiting(sh: Hub) -> i64 { sh.live.waiting.load(atomic.Relaxed) }
 
 /// The counts so far.
-fn snapshot(sh: Hub) -> Stats {
+private fn snapshot(sh: Hub) -> Stats {
     let mut st = sh.lock.get().stats
     st.requests = sh.live.reqs.load(atomic.Relaxed)
     st
 }
 
 /// Registers a connection's parker with the stop; a connection that starts after the stop is woken at once.
-fn live_join(lv: Live, id: i64, pk: sync.Parker) uses io {
+private fn live_join(lv: Live, id: i64, pk: sync.Parker) uses io {
     lv.pks.modify(|inout m: Map[i64, sync.Parker]| -> () {
         m.insert(id, pk)
         if lv.flag.load(atomic.Acquire) != 0 { pk.unpark() }
     })
 }
 
-fn live_leave(lv: Live, id: i64) {
+private fn live_leave(lv: Live, id: i64) {
     lv.pks.modify(|inout m: Map[i64, sync.Parker]| -> () { let gone = m.remove(id) })
 }
 
 /// The stop: sets the flag, then wakes every connection parked in a wait.
-fn live_stop(lv: Live) uses io {
+private fn live_stop(lv: Live) uses io {
     lv.flag.store(1, atomic.Release)
     lv.pks.modify(|inout m: Map[i64, sync.Parker]| -> () {
         for pk in m.values() { pk.unpark() }
@@ -311,7 +311,7 @@ impl Server {
 }
 
 /// Joins the connection tasks that have finished (their ids are in `done`).
-fn reap(done: chan.Channel[i64], inout conns: Map[i64, Task[i32]]) uses io {
+private fn reap(done: chan.Channel[i64], inout conns: Map[i64, Task[i32]]) uses io {
     let mut going = true
     while going {
         match done.try_recv() {
@@ -333,7 +333,7 @@ fn reap(done: chan.Channel[i64], inout conns: Map[i64, Task[i32]]) uses io {
 /// Accepts what is pending (at most 64 at a time, so a flood can't starve the stop check) and
 /// starts a task for each connection: with a slot if one is free, else waiting for one if fewer
 /// than `queue` connections wait, else answering 503.
-fn accept_some(ls: i32, stop: poll.Waker, h: http.Handler, cfg: Config, sh: Hub, slots: chan.Channel[bool], done: chan.Channel[i64], inout conns: Map[i64, Task[i32]], inout next: i64) uses net, io, clock, threads {
+private fn accept_some(ls: i32, stop: poll.Waker, h: http.Handler, cfg: Config, sh: Hub, slots: chan.Channel[bool], done: chan.Channel[i64], inout conns: Map[i64, Task[i32]], inout next: i64) uses net, io, clock, threads {
     reap(done, inout conns)
     for k in 0..64 {
         match net.accept(ls, true) {
@@ -373,7 +373,7 @@ fn accept_some(ls: i32, stop: poll.Waker, h: http.Handler, cfg: Config, sh: Hub,
 }
 
 /// 503 without reading anything (best effort: the socket's send buffer is empty).
-fn reject(c: i32, cfg: Config) uses net, io, clock {
+private fn reject(c: i32, cfg: Config) uses net, io, clock {
     if cfg.secure.is_some() {
         // a TLS port: a plain 503 is garbage to a client that starts with a ClientHello
         fd.close(c)
@@ -390,22 +390,22 @@ fn reject(c: i32, cfg: Config) uses net, io, clock {
     sock.linger_close(c, time.after_ms(100))
 }
 
-fn date_of(cfg: Config) -> List[u8] uses clock {
+private fn date_of(cfg: Config) -> List[u8] uses clock {
     if !cfg.date { return List.new() }
     http.imf_date(time.unix_seconds())
 }
 
 /// Whether the stop has come: one atomic load (no system call; a request checks it).
-fn stop_signalled(sig: Sig) -> bool { sig.flag.load(atomic.Acquire) != 0 }
+private fn stop_signalled(sig: Sig) -> bool { sig.flag.load(atomic.Acquire) != 0 }
 
 /// What a wait on a connection ended with.
-type Wake = | Readable | TimedOut | Stopped | Failed
+private type Wake = | Readable | TimedOut | Stopped | Failed
 
 /// Waits for the connection `t` to be readable (over TLS: or to hold decrypted bytes already), the stop
 /// (the connection's parker is unparked: `Stopped`, and the flag is set), or `dl`. The stop is one
 /// unpark and its permit is taken by the wait that sees it, so a caller that goes on waiting is
 /// not woken again for it (it reads `stop_signalled` when it needs to know).
-fn wait_conn(t: transport.Transport, sig: Sig, dl: time.Deadline) -> Wake uses io, clock {
+private fn wait_conn(t: transport.Transport, sig: Sig, dl: time.Deadline) -> Wake uses io, clock {
     if t.is_secure() && t.ready_to_read() {
         // decrypted bytes are waiting: the socket may be quiet; the stop is seen at the next wait
         // and by the check before the handler
@@ -420,7 +420,7 @@ fn wait_conn(t: transport.Transport, sig: Sig, dl: time.Deadline) -> Wake uses i
 }
 
 /// Answers a refused request (the connection is closed after it).
-fn refuse(t: transport.Transport, status: i32, cfg: Config) uses net, io, clock {
+private fn refuse(t: transport.Transport, status: i32, cfg: Config) uses net, io, clock {
     match http.write_response(http.error_response(status), false, false, date_of(cfg)) {
         Ok(b) => {
             let sent = t.send_by(b, time.after(cfg.write_timeout))
@@ -429,7 +429,7 @@ fn refuse(t: transport.Transport, status: i32, cfg: Config) uses net, io, clock 
     }
 }
 
-fn log_trap(cfg: Config, method: List[u8], path: List[u8], why: String) uses io, clock {
+private fn log_trap(cfg: Config, method: List[u8], path: List[u8], why: String) uses io, clock {
     match cfg.log {
         Some(lg) => lg.error("handler trapped", middleware.trap_fields(method, path, why))
         None => {}
@@ -437,10 +437,10 @@ fn log_trap(cfg: Config, method: List[u8], path: List[u8], why: String) uses io,
 }
 
 /// What a guarded call gave: the response, and whether a trap was contained to make it.
-type Answer = { resp: http.Response, trapped: bool }
+private type Answer = { resp: http.Response, trapped: bool }
 
 /// Calls `h` with a trap contained: a trap is a 500 with the standard text, logged and counted.
-fn guarded(h: http.Handler, req: http.Request, cfg: Config, sh: Hub) -> Answer uses io, clock {
+private fn guarded(h: http.Handler, req: http.Request, cfg: Config, sh: Hub) -> Answer uses io, clock {
     match task.catch(|| -> http.Response { h(req) }) {
         Ok(r) => Answer(r, false)
         Err(why) => {
@@ -453,7 +453,7 @@ fn guarded(h: http.Handler, req: http.Request, cfg: Config, sh: Hub) -> Answer u
 
 /// The limits for decoding a request's transfer coding: the route's body limit unless
 /// `Config.decode_max` says another.
-fn decode_limits(cfg: Config, req: http.Request) -> compression.Limits {
+private fn decode_limits(cfg: Config, req: http.Request) -> compression.Limits {
     let mut n = cfg.decode_max.copy()
     if n == 0 {
         let pl = cfg.plan
@@ -463,12 +463,12 @@ fn decode_limits(cfg: Config, req: http.Request) -> compression.Limits {
     compression.limit_output(n as u64)
 }
 
-fn is_head(m: List[u8]) -> bool { m.len() == 4 && m[0] == 72 && m[1] == 69 && m[2] == 65 && m[3] == 68 }
+private fn is_head(m: List[u8]) -> bool { m.len() == 4 && m[0] == 72 && m[1] == 69 && m[2] == 65 && m[3] == 68 }
 
 /// The parser of a connection while a handler reads a streamed request body through it.
-type Link = { parser: parse.Parser }
+private type Link = { parser: parse.Parser }
 
-fn earlier(a: time.Deadline, b: time.Deadline) -> time.Deadline {
+private fn earlier(a: time.Deadline, b: time.Deadline) -> time.Deadline {
     if a.at_ns < b.at_ns { return a }
     b
 }
@@ -476,7 +476,7 @@ fn earlier(a: time.Deadline, b: time.Deadline) -> time.Deadline {
 /// The next bytes of a streamed request body, at most `max`, waiting for the client no longer
 /// than `dl` and `read_timeout` (empty: the body is complete). Holds the connection's parser
 /// (`l`); reads the socket when the parser has nothing to give.
-fn pull_once(inout l: Link, max: usize, dl: time.Deadline, t: transport.Transport, sig: Sig, cfg: Config) -> Result[List[u8], ioerror.Error] uses net, io, clock {
+private fn pull_once(inout l: Link, max: usize, dl: time.Deadline, t: transport.Transport, sig: Sig, cfg: Config) -> Result[List[u8], ioerror.Error] uses net, io, clock {
     let limit = earlier(dl, time.after(cfg.read_timeout))
     while true {
         match l.parser.body_next(max) {
@@ -516,14 +516,14 @@ fn pull_once(inout l: Link, max: usize, dl: time.Deadline, t: transport.Transpor
     Err(ioerror.new(ioerror.Other, "unreachable"))
 }
 
-fn body_pull(link: sync.Lock[Link], t: transport.Transport, sig: Sig, cfg: Config) -> http.Pull uses net, io, clock {
+private fn body_pull(link: sync.Lock[Link], t: transport.Transport, sig: Sig, cfg: Config) -> http.Pull uses net, io, clock {
     |max: usize, dl: time.Deadline| -> Result[List[u8], ioerror.Error] {
         link.modify(|inout l: Link| -> Result[List[u8], ioerror.Error] { pull_once(inout l, max, dl, t, sig, cfg) })
     }
 }
 
 /// Reads and drops the rest of a streamed body: whether it ended cleanly.
-fn drain_body(link: sync.Lock[Link], t: transport.Transport, sig: Sig, cfg: Config) -> bool uses net, io, clock {
+private fn drain_body(link: sync.Lock[Link], t: transport.Transport, sig: Sig, cfg: Config) -> bool uses net, io, clock {
     link.modify(|inout l: Link| -> bool {
         while true {
             match pull_once(inout l, 65536, time.after(cfg.read_timeout), t, sig, cfg) {
@@ -537,11 +537,11 @@ fn drain_body(link: sync.Lock[Link], t: transport.Transport, sig: Sig, cfg: Conf
     })
 }
 
-fn closed_err() -> ioerror.Error { ioerror.new(ioerror.BrokenPipe, "the connection is closed") }
+private fn closed_err() -> ioerror.Error { ioerror.new(ioerror.BrokenPipe, "the connection is closed") }
 
 /// Waits until `dl` or until the client has closed its end while a response is streamed to it.
 /// What it sent meanwhile (its next request) stays queued.
-fn until_gone(t: transport.Transport, sig: Sig, dl: time.Deadline) -> ioerror.Error uses net, io, clock {
+private fn until_gone(t: transport.Transport, sig: Sig, dl: time.Deadline) -> ioerror.Error uses net, io, clock {
     while true {
         match fd.wait_ready_or_unpark(t.fd, fd.READY_READ, sig.pk, dl) {
             Ok(fd.FdReady) => {
@@ -561,16 +561,16 @@ fn until_gone(t: transport.Transport, sig: Sig, dl: time.Deadline) -> ioerror.Er
     closed_err()
 }
 
-const WATCHED: str = "server.fd"
+private const WATCHED: str = "server.fd"
 
 /// What `wait_or_gone` ended with: the client has left, the parker was unparked, or `dl` passed.
-pub type Wait = | Gone | Woken | Late
+type Wait = | Gone | Woken | Late
 
 /// For a handler whose answer takes long, with `Config.watch`: waits until `pk` is unparked or `dl`
 /// passes, or until the client of `q` has closed its end of the connection, so that nobody is there
 /// to answer. What a client sent already (its next request) stays queued. An HTTP/2 request is
 /// not watched: there it only waits. Call it from the handler's own task, before it answers.
-pub fn wait_or_gone(q: http.Request, pk: sync.Parker, dl: time.Deadline) -> Wait uses net, io, clock {
+fn wait_or_gone(q: http.Request, pk: sync.Parker, dl: time.Deadline) -> Wait uses net, io, clock {
     let s = match q.get_ctx(WATCHED) {
         Some(t) => bytes.parse_u64(t).unwrap_or(0) as i32
         None => { return if pk.park(dl) { Woken } else { Late } }
@@ -597,7 +597,7 @@ pub fn wait_or_gone(q: http.Request, pk: sync.Parker, dl: time.Deadline) -> Wait
 
 /// Ends the connection of `q` (with `Config.watch`, not over HTTP/2), so that its client gets no
 /// answer: what the handler returns after this is not sent. False if it cannot.
-pub fn cut(q: http.Request) -> bool uses net {
+fn cut(q: http.Request) -> bool uses net {
     match q.get_ctx(WATCHED) {
         Some(t) => net.shutdown(bytes.parse_u64(t).unwrap_or(0) as i32, net.SHUT_BOTH).is_ok()
         None => false
@@ -606,7 +606,7 @@ pub fn cut(q: http.Request) -> bool uses net {
 
 /// Whether `b` starts with a TLS record that can only be an alert, which here means the end: type
 /// 21 (TLS 1.2), or in TLS 1.3 application data of 19 bytes (two of alert, one of type, 16 of tag).
-fn is_close_alert(b: List[u8]) -> bool {
+private fn is_close_alert(b: List[u8]) -> bool {
     if b.len() < 5 { return false }
     b[0] == 21 || (b[0] == 23 && b[3] == 0 && b[4] == 19)
 }
@@ -615,7 +615,7 @@ fn is_close_alert(b: List[u8]) -> bool {
 /// connection. Returns what ends the connection (0 keep serving, 1 lingering close, 2 close now).
 /// `left` is what the parser read beyond the request (for an upgrade: the first bytes the
 /// client sent after its handshake).
-fn run_stream(t: transport.Transport, sig: Sig, resp: http.Response, stm: http.Stream, version: i32, keep_asked: bool, left: List[u8], cfg: Config, sh: Hub, method: List[u8], path: List[u8]) -> i32 uses net, io, clock {
+private fn run_stream(t: transport.Transport, sig: Sig, resp: http.Response, stm: http.Stream, version: i32, keep_asked: bool, left: List[u8], cfg: Config, sh: Hub, method: List[u8], path: List[u8]) -> i32 uses net, io, clock {
     let length = if stm.raw { None } else { http.declared_length(resp) }
     // HTTP/1.0 has no chunked coding: there the end of the connection is the end of the body
     let chunks = !stm.raw && length.is_none() && version >= 11
@@ -697,7 +697,7 @@ fn run_stream(t: transport.Transport, sig: Sig, resp: http.Response, stm: http.S
 
 /// A connection's task: waits for a slot if it was accepted without one, serves the connection,
 /// gives the slot back and tells the acceptor it is done (so its Task can be joined).
-fn serve_conn(c: i32, peer: List[u8], h: http.Handler, cfg: Config, sh: Hub, slots: chan.Channel[bool], admitted: bool, done: chan.Channel[i64], id: i64) uses net, io, clock, threads {
+private fn serve_conn(c: i32, peer: List[u8], h: http.Handler, cfg: Config, sh: Hub, slots: chan.Channel[bool], admitted: bool, done: chan.Channel[i64], id: i64) uses net, io, clock, threads {
     if !admitted {
         // accepted while every slot was taken: wait for one (the acceptor counted this
         // connection as waiting, so at most `queue` of them are parked here)
@@ -758,7 +758,7 @@ fn serve_conn(c: i32, peer: List[u8], h: http.Handler, cfg: Config, sh: Hub, slo
 /// A connection that speaks HTTP/2: http/h2 reads and writes it (`pre` is what was read before it was known to be
 /// HTTP/2), and every request stream calls `h` as an HTTP/1.1 request would (a trap is contained and counted as
 /// there). The server stopping ends the connection gracefully (GOAWAY, then once its streams are done).
-fn serve_h2(t: transport.Transport, pre: List[u8], peer: List[u8], h: http.Handler, cfg: Config, opt: h2.Options, sig: Sig, sh: Hub) uses net, io, clock, threads {
+private fn serve_h2(t: transport.Transport, pre: List[u8], peer: List[u8], h: http.Handler, cfg: Config, opt: h2.Options, sig: Sig, sh: Hub) uses net, io, clock, threads {
     let mut ctx: List[http.Header] = List.new()
     match t.sec {
         Some(sc) => {
@@ -784,7 +784,7 @@ fn serve_h2(t: transport.Transport, pre: List[u8], peer: List[u8], h: http.Handl
 
 /// One connection, request after request (see the module comment), with its slot held. Owns
 /// `c`; `peer` is the client's address as text (it goes in every Request).
-fn serve_slot(t: transport.Transport, peer: List[u8], h: http.Handler, cfg: Config, sig: Sig, sh: Hub) uses net, io, clock, threads {
+private fn serve_slot(t: transport.Transport, peer: List[u8], h: http.Handler, cfg: Config, sig: Sig, sh: Hub) uses net, io, clock, threads {
     let mut ok = true
     let mut stopping = false
     let mut parser = parse.requests(cfg.limits)

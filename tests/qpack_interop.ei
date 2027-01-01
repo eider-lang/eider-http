@@ -1,4 +1,4 @@
-// http/qpack against libnghttp3 (tests/qpack_oracle.c, tests/qpack_interop.sh). Reads stdin, writes stdout:
+// http/qpack against libnghttp3 (tests/qpack_reference.c, tests/qpack_interop.sh). Reads stdin, writes stdout:
 //   decode CAP BLOCKED: "E hex" / "P hex" lines (encoder stream bytes; a field section on streams 0, 4, 8, ...) -> the fields,
 //                       "hex(name) hex(value)" per line, "--" after a section
 //   encode CAP BLOCKED: those fields (blocks ended by "--") -> "E hex" and "P hex" per block

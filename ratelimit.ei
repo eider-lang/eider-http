@@ -28,13 +28,13 @@ import http.proxy
 import http.metrics
 
 /// What `allow` says: whether the request may go on, and when to try again if not (ns).
-pub type Decision = { allowed: bool, retry_ns: i64 }
+type Decision = { allowed: bool, retry_ns: i64 }
 
-type State = { tat: Map[List[u8], i64], swept_at: i64, allowed: i64, limited: i64 }
+private type State = { tat: Map[List[u8], i64], swept_at: i64, allowed: i64, limited: i64 }
 
 /// A limiter shared by its copies (one Lock). `interval_ns`: time between two allowed requests
 /// at the sustained rate; `burst`: requests allowed at once from a fresh client.
-pub type Limiter = {
+type Limiter = {
     st: sync.Lock[State],
     interval_ns: i64,
     burst: i64,
@@ -44,7 +44,7 @@ pub type Limiter = {
 }
 
 /// `requests` per `per`, bursts of up to `burst` (at least 1), clients keyed by address.
-pub fn new(requests: i64, per: time.Duration, burst: i64) -> Limiter {
+fn new(requests: i64, per: time.Duration, burst: i64) -> Limiter {
     let n: i64 = if requests < 1 { 1 as i64 } else { requests }
     let mut iv = per.as_ns() / n
     if iv < 1 { iv = 1 }
@@ -52,12 +52,12 @@ pub fn new(requests: i64, per: time.Duration, burst: i64) -> Limiter {
     Limiter(sync.lock(State(Map.new(), 0, 0, 0)), iv, b, 10000, address_key, never_skip)
 }
 
-fn never_skip(q: http.Request) -> bool { false }
+private fn never_skip(q: http.Request) -> bool { false }
 
 /// The rate-limiting key of an address: "1.2.3.4" for IPv4 (and IPv4-mapped IPv6), the /64
 /// prefix for IPv6 ("[2001:db8:0:1::]"), and the text itself for what is not an IP address
 /// (a unix peer, or a test's name). The port never counts.
-pub fn address_key(q: http.Request) -> List[u8] {
+fn address_key(q: http.Request) -> List[u8] {
     match proxy.peer_ip(q.peer) {
         Some(ip) => {
             if ip.len() == 4 { return proxy.ip_text(ip) }
@@ -144,11 +144,11 @@ impl Limiter {
 }
 
 /// The key the clients beyond `max_keys` share (starts with a byte no address text does).
-pub fn overflow_key() -> List[u8] { sys.lit("*overflow*") }
+fn overflow_key() -> List[u8] { sys.lit("*overflow*") }
 
 /// 429 with `Retry-After` (whole seconds, rounded up, at least 1) for requests over the limit;
 /// the others go to `h`. Allowed responses carry nothing extra.
-pub fn middleware(lim: Limiter, h: http.Handler) -> http.Handler uses clock {
+fn middleware(lim: Limiter, h: http.Handler) -> http.Handler uses clock {
     |req: http.Request| -> http.Response {
         if lim.skip(req) { return h(req) }
         let d = lim.allow(lim.key(req))
@@ -158,7 +158,7 @@ pub fn middleware(lim: Limiter, h: http.Handler) -> http.Handler uses clock {
 }
 
 /// The 429 response for a refusal.
-pub fn refuse(d: Decision) -> http.Response {
+fn refuse(d: Decision) -> http.Response {
     let mut secs = (d.retry_ns + 999999999) / 1000000000
     if secs < 1 { secs = 1 }
     let mut r = http.error_response(429)

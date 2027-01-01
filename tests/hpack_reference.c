@@ -1,9 +1,9 @@
-/* A test oracle for http/hpack: libnghttp2's HPACK deflater and inflater, driven from text.
+/* The reference for http/hpack: libnghttp2's HPACK deflater and inflater, driven from text.
  *
- *   hpack_oracle gen SEED BLOCKS      random header blocks, one field per line "hex(name) hex(value)",
+ *   hpack_reference gen SEED BLOCKS      random header blocks, one field per line "hex(name) hex(value)",
  *                                     blocks ended by a line "--"
- *   hpack_oracle deflate              fields on stdin -> one hex line per block (nghttp2's encoding)
- *   hpack_oracle inflate              hex lines on stdin (one block each) -> fields, as `gen` prints them
+ *   hpack_reference deflate              fields on stdin -> one hex line per block (nghttp2's encoding)
+ *   hpack_reference inflate              hex lines on stdin (one block each) -> fields, as `gen` prints them
  *
  * tests/hpack_interop.sh builds it (when libnghttp2 and its header are installed) and checks http/hpack
  * against it in both directions: nghttp2's encoding decodes to the same fields in Eider, and Eider's
@@ -103,6 +103,6 @@ int main(int argc, char **argv) {
   if (argc >= 4 && !strcmp(argv[1], "gen")) { gen((unsigned)atoi(argv[2]), atoi(argv[3])); return 0; }
   if (argc >= 2 && !strcmp(argv[1], "deflate")) return deflate_mode();
   if (argc >= 2 && !strcmp(argv[1], "inflate")) return inflate_mode();
-  fprintf(stderr, "usage: hpack_oracle gen SEED BLOCKS | deflate | inflate\n");
+  fprintf(stderr, "usage: hpack_reference gen SEED BLOCKS | deflate | inflate\n");
   return 2;
 }

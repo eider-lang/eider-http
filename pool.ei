@@ -66,7 +66,7 @@ import http.transport
 import compression
 
 /// What a `Client` does. Change it with the `with_...` methods of `Client`.
-pub type Options = {
+type Options = {
     base: Option[List[u8]],
     headers: List[http.Header],
     timeout: time.Duration,
@@ -84,11 +84,11 @@ pub type Options = {
 
 /// The client side of TLS for a server: its name (as in the URL, an IPv6 address without brackets) and the ALPN
 /// protocols to offer, the best first.
-pub type Dialer = fn(List[u8], List[List[u8]]) -> transport.Connector
+type Dialer = fn(List[u8], List[List[u8]]) -> transport.Connector
 
 /// 30 s per call, 10 redirects (no downgrade), 8 idle connections per host for 90 s, responses up to 16 MiB
 /// (decoded to 64 MiB), HTTP/2 offered over https, no cookie jar, no base URL, no default headers.
-pub fn options() -> Options {
+fn options() -> Options {
     let mut lim = http.limits()
     lim.max_body = 16777216
     let mut ho = h2.options()
@@ -98,10 +98,10 @@ pub fn options() -> Options {
 
 /// An idle HTTP/1.1 connection. While `armed` the pool is its only holder, and `own` closes it when the pool goes (a
 /// client dropped without `close`); `leave` disarms it for whoever takes the connection out.
-type Idle = { conn: client.Conn, since: i64, armed: sync.Lock[bool], own: Mutex[IdleOwner] }
+private type Idle = { conn: client.Conn, since: i64, armed: sync.Lock[bool], own: Mutex[IdleOwner] }
 
 /// Its drop runs `end` (never locked, like `h2.Owner`: a copy taken out of the Mutex would be dropped too).
-type IdleOwner = { end: fn() }
+private type IdleOwner = { end: fn() }
 
 impl Drop for IdleOwner {
     fn drop(inout self) {
@@ -111,7 +111,7 @@ impl Drop for IdleOwner {
 }
 
 /// True the first time only.
-fn disarm(armed: sync.Lock[bool]) -> bool {
+private fn disarm(armed: sync.Lock[bool]) -> bool {
     armed.modify(|inout a: bool| -> bool {
         let was = a
         a = false
@@ -119,7 +119,7 @@ fn disarm(armed: sync.Lock[bool]) -> bool {
     })
 }
 
-fn idle_conn(c: client.Conn, now: i64) -> Idle uses io {
+private fn idle_conn(c: client.Conn, now: i64) -> Idle uses io {
     let armed = sync.lock(true)
     let end = || -> () {
         if disarm(armed) {
@@ -138,7 +138,7 @@ impl Idle {
     }
 }
 
-type Pool = {
+private type Pool = {
     idle: Map[List[u8], List[Idle]],
     mux: Map[List[u8], h2.Client],
     proto: Map[List[u8], i32],
@@ -151,21 +151,21 @@ type Pool = {
 
 /// What a client has done so far: calls sent (one per hop of a redirect chain), connections opened, calls that used a
 /// connection from the pool, redirects followed, and the idle HTTP/1.1 connections and HTTP/2 connections held now.
-pub type Stats = { requests: i64, opened: i64, reused: i64, redirects: i64, idle: i64, h2_conns: i64 }
+type Stats = { requests: i64, opened: i64, reused: i64, redirects: i64, idle: i64, h2_conns: i64 }
 
 /// The client: its options, the trust for https, and the pool, shared by every copy.
-pub type Client = { opt: Options, tls: Option[secure.ClientTls], jar: Option[cookiejar.Jar], pool: sync.Lock[Pool] }
+type Client = { opt: Options, tls: Option[secure.ClientTls], jar: Option[cookiejar.Jar], pool: sync.Lock[Pool] }
 
 /// A client for `http://` URLs (and `https://` once `with_tls` says whom to trust).
-pub fn new() -> Client {
+fn new() -> Client {
     Client(options(), None, None, sync.lock(Pool(Map.new(), Map.new(), Map.new(), Map.new(), 0, 0, 0, 0)))
 }
 
 /// Stops a call of `open_cancellable`, from any task. `Call.with_cancellation` does the same with a `CancellationToken` of `std.task`.
-pub type Cancel = { token: task.CancellationToken }
+type Cancel = { token: task.CancellationToken }
 
 @[deprecated("make a token, `task.root()`, and give it to the call: `Call.with_cancellation(token)`")]
-pub fn canceller() -> Cancel { Cancel(task.root()) }
+fn canceller() -> Cancel { Cancel(task.root()) }
 
 impl Cancel {
     /// The call ends at once; a read of the body with a `NotConnected` error.
@@ -175,13 +175,13 @@ impl Cancel {
 }
 
 /// A client that verifies https servers against the operating system's CA bundle (read now).
-pub fn system() -> Result[Client, ioerror.Error] uses fs {
+fn system() -> Result[Client, ioerror.Error] uses fs {
     let tls = secure.client_system()?
     Ok(new().with_tls(tls))
 }
 
 /// A request to send with `Client.send`: `url` is absolute or relative to the client's base URL.
-pub type Call = {
+type Call = {
     method: List[u8],
     url: List[u8],
     headers: List[http.Header],
@@ -198,10 +198,10 @@ pub type Call = {
 /// `Content-Length`, and checked against what `open` gives); None: not known, and it goes out chunked
 /// over HTTP/1.1. `open` starts it from its beginning: it is called for each time the body is
 /// sent, which is more than once when a 307 or 308 redirect is followed or a dead pooled connection is replaced.
-pub type Source = { size: Option[u64], open: fn() -> Result[http.Body, ioerror.Error] }
+type Source = { size: Option[u64], open: fn() -> Result[http.Body, ioerror.Error] }
 
 /// The bytes of `b`.
-pub fn bytes_source(b: List[u8]) -> Source {
+fn bytes_source(b: List[u8]) -> Source {
     let n = b.len() as u64
     Source(Some(n), || -> Result[http.Body, ioerror.Error] {
         let at = sync.lock(0 as usize)
@@ -217,7 +217,7 @@ pub fn bytes_source(b: List[u8]) -> Source {
 }
 
 /// The file `path`, of the size it has now: a file that then grows or shrinks fails the call.
-pub fn file_source(path: List[u8]) -> Result[Source, ioerror.Error] uses fs, io {
+fn file_source(path: List[u8]) -> Result[Source, ioerror.Error] uses fs, io {
     let n = fs.stat(path.copy())?.size
     Ok(Source(Some(n as u64), || -> Result[http.Body, ioerror.Error] {
         let f = fd.open(path.copy(), fd.READ, 0)?
@@ -233,7 +233,7 @@ pub fn file_source(path: List[u8]) -> Result[Source, ioerror.Error] uses fs, io 
 
 /// A body that can be read only once (a pipe, a response being passed on): a call that would have to
 /// send it again fails.
-pub fn once_source(body: http.Body, size: Option[u64]) -> Source {
+fn once_source(body: http.Body, size: Option[u64]) -> Source {
     let used = sync.lock(false)
     Source(size, || -> Result[http.Body, ioerror.Error] {
         let was = used.modify(|inout u: bool| -> bool {
@@ -247,7 +247,7 @@ pub fn once_source(body: http.Body, size: Option[u64]) -> Source {
 }
 
 /// A call with no headers and no body. `url` is bytes (`"http://...".bytes()`, or `sys.lit("...")`).
-pub fn call(method: str, url: List[u8]) -> Call {
+fn call(method: str, url: List[u8]) -> Call {
     Call(sys.lit(method), url, List.new(), List.new(), None, None, None, None)
 }
 
@@ -948,12 +948,12 @@ impl Client {
 // ---- calls that a token ends
 
 /// How long a wait that no token can end lasts before the token is looked at: for a turn to connect, and for a free HTTP/2 stream.
-const LOOK_MS: i64 = 100
+private const LOOK_MS: i64 = 100
 
 /// What a call waits on, so what ends its wait: a socket is shut down, streams are reset.
-type Reach = | Socket(fd: i32) | Streams(made: sync.Lock[List[h2.Stream]])
+private type Reach = | Socket(fd: i32) | Streams(made: sync.Lock[List[h2.Stream]])
 
-fn is_stopped(stop: Option[task.CancellationToken]) -> bool uses clock {
+private fn is_stopped(stop: Option[task.CancellationToken]) -> bool uses clock {
     match stop {
         Some(t) => t.is_cancelled()
         None => false
@@ -961,7 +961,7 @@ fn is_stopped(stop: Option[task.CancellationToken]) -> bool uses clock {
 }
 
 /// `r`, or why the token ended the call when that is what made it fail.
-fn ended_by[T](stop: Option[task.CancellationToken], r: Result[T, ioerror.Error]) -> Result[T, ioerror.Error] uses clock {
+private fn ended_by[T](stop: Option[task.CancellationToken], r: Result[T, ioerror.Error]) -> Result[T, ioerror.Error] uses clock {
     if r.is_ok() { return r }
     match stop {
         Some(t) => {
@@ -976,7 +976,7 @@ fn ended_by[T](stop: Option[task.CancellationToken], r: Result[T, ioerror.Error]
 
 /// Runs `f`, whose waits end when `stop` does: another task waits for that meanwhile, and cuts `reach`. An error when it did, whatever
 /// `f` made of it: a socket that is shut down looks like the end of a response that has no length.
-fn guarded[T](stop: Option[task.CancellationToken], reach: Reach, f: fn() -> T) -> Result[T, ioerror.Error] uses net, io, clock, threads {
+private fn guarded[T](stop: Option[task.CancellationToken], reach: Reach, f: fn() -> T) -> Result[T, ioerror.Error] uses net, io, clock, threads {
     match stop {
         None => Ok(f())
         Some(t) => {
@@ -1004,10 +1004,10 @@ fn guarded[T](stop: Option[task.CancellationToken], reach: Reach, f: fn() -> T) 
     }
 }
 
-fn ended(t: task.CancellationToken) -> ioerror.Error uses clock { t.stopped(t.reason().unwrap_or(String.from("cancelled"))) }
+private fn ended(t: task.CancellationToken) -> ioerror.Error uses clock { t.stopped(t.reason().unwrap_or(String.from("cancelled"))) }
 
 /// `c.open`, which a token can end; the stream goes to `made`, where `guarded` finds it.
-fn open_stream(c: h2.Client, hs: List[http.Header], end: bool, dl: time.Deadline, stop: Option[task.CancellationToken], made: sync.Lock[List[h2.Stream]]) -> Result[h2.Stream, h2.Error] uses io, clock {
+private fn open_stream(c: h2.Client, hs: List[http.Header], end: bool, dl: time.Deadline, stop: Option[task.CancellationToken], made: sync.Lock[List[h2.Stream]]) -> Result[h2.Stream, h2.Error] uses io, clock {
     if stop.is_none() { return c.open(hs, end, dl) }
     while true {
         match c.open(hs.copy(), end, dl.earlier(time.after_ms(LOOK_MS))) {
@@ -1028,7 +1028,7 @@ fn open_stream(c: h2.Client, hs: List[http.Header], end: bool, dl: time.Deadline
 // ---- streamed responses
 
 /// A response from `Client.open`: the head (`head.body` is empty) and the body still to be read.
-pub type Opened = { head: http.Response, body: Incoming }
+type Opened = { head: http.Response, body: Incoming }
 
 /// The body of an opened response, a `stream.Reader`: `read` and `read_by` return 1 to `max` bytes, empty
 /// at the end. Each read waits at most the call's timeout (`read_by`: less, if its deadline is sooner); a
@@ -1039,7 +1039,7 @@ pub type Opened = { head: http.Response, body: Incoming }
 /// been read to the end or closed: do one of the two. `close` is for the task that reads; it gives the
 /// rest up (the HTTP/1.1 connection is closed, the HTTP/2 stream reset) and is safe to call twice or
 /// after the end.
-pub type Incoming = { data: http.Body, stop: fn() -> () }
+type Incoming = { data: http.Body, stop: fn() -> () }
 
 impl stream.Reader for Incoming {
     fn read(inout self, max: usize) -> Result[List[u8], ioerror.Error] uses io {
@@ -1065,9 +1065,9 @@ impl Incoming {
 
 /// What an `Incoming` reads from: an HTTP/1.1 connection or an HTTP/2 stream (one element of one of the
 /// two lists, until the body is over).
-type Pipe = { one: List[client.Conn], two: List[h2.Stream], keep_alive: bool, ended: bool, broken: Option[ioerror.Error] }
+private type Pipe = { one: List[client.Conn], two: List[h2.Stream], keep_alive: bool, ended: bool, broken: Option[ioerror.Error] }
 
-fn incoming(pipe: Pipe, me: Client, key: List[u8], idle: time.Duration, stop: Option[task.CancellationToken]) -> Incoming uses net, io, clock, threads {
+private fn incoming(pipe: Pipe, me: Client, key: List[u8], idle: time.Duration, stop: Option[task.CancellationToken]) -> Incoming uses net, io, clock, threads {
     let shared = sync.lock(pipe)
     let pull = |max: usize, dl: time.Deadline| -> Result[List[u8], ioerror.Error] {
         let limit = dl.earlier(time.after(idle))
@@ -1107,14 +1107,14 @@ fn incoming(pipe: Pipe, me: Client, key: List[u8], idle: time.Duration, stop: Op
     body
 }
 
-fn pipe_reach(p: Pipe) -> Reach {
+private fn pipe_reach(p: Pipe) -> Reach {
     if p.one.len() > 0 { return Socket(p.one[0].fd) }
     let mut l: List[h2.Stream] = List.new()
     for st in p.two { l.push(st) }
     Streams(sync.lock(l))
 }
 
-fn pipe_read(inout p: Pipe, me: Client, key: List[u8], max: usize, dl: time.Deadline) -> Result[List[u8], ioerror.Error] uses net, io, clock, threads {
+private fn pipe_read(inout p: Pipe, me: Client, key: List[u8], max: usize, dl: time.Deadline) -> Result[List[u8], ioerror.Error] uses net, io, clock, threads {
     match p.broken {
         Some(e) => { return Err(e.copy()) }
         None => {}
@@ -1153,7 +1153,7 @@ fn pipe_read(inout p: Pipe, me: Client, key: List[u8], max: usize, dl: time.Dead
 }
 
 /// The body was read to its end: the connection goes back to the pool, the stream is forgotten.
-fn pipe_finish(inout p: Pipe, me: Client, key: List[u8]) uses net, io, clock, threads {
+private fn pipe_finish(inout p: Pipe, me: Client, key: List[u8]) uses net, io, clock, threads {
     p.ended = true
     if p.one.len() > 0 {
         let mut c = p.one[0].copy()
@@ -1167,7 +1167,7 @@ fn pipe_finish(inout p: Pipe, me: Client, key: List[u8]) uses net, io, clock, th
     }
 }
 
-fn pipe_close(inout p: Pipe, me: Client, key: List[u8], why: str) uses net, io, clock, threads {
+private fn pipe_close(inout p: Pipe, me: Client, key: List[u8], why: str) uses net, io, clock, threads {
     if p.ended || p.broken.is_some() { return }
     p.broken = Some(ioerror.new(ioerror.NotConnected, why))
     if p.one.len() > 0 {
@@ -1182,7 +1182,7 @@ fn pipe_close(inout p: Pipe, me: Client, key: List[u8], why: str) uses net, io, 
 }
 
 /// Reads off what a redirect response says before the next hop: a short body keeps its connection.
-fn discard(b: Incoming) uses net, io, clock, threads {
+private fn discard(b: Incoming) uses net, io, clock, threads {
     let mut body = b.copy()
     let mut seen: usize = 0
     while seen < 65536 {
@@ -1198,7 +1198,7 @@ fn discard(b: Incoming) uses net, io, clock, threads {
 }
 
 /// `fetch_h2`, up to the response's head.
-fn open_h2(c: h2.Client, req: http.Request, idle: time.Duration, dl0: time.Deadline, stop: Option[task.CancellationToken], made: sync.Lock[List[h2.Stream]]) -> Result[(http.Response, h2.Stream), h2.Error] uses io, clock {
+private fn open_h2(c: h2.Client, req: http.Request, idle: time.Duration, dl0: time.Deadline, stop: Option[task.CancellationToken], made: sync.Lock[List[h2.Stream]]) -> Result[(http.Response, h2.Stream), h2.Error] uses io, clock {
     let st = send_h2(c, req, None, idle, dl0, stop, made)?
     let dl = if req.stream.is_some() { time.after(idle) } else { dl0 }
     match st.headers(dl) {
@@ -1214,7 +1214,7 @@ fn open_h2(c: h2.Client, req: http.Request, idle: time.Duration, dl0: time.Deadl
 
 /// The request for one attempt over `l`: with `src` started from its beginning, if there is one.
 /// When that fails the connection is given up.
-fn with_body_of(req: http.Request, src: Option[Source], l: Lease) -> Result[http.Request, ioerror.Error] uses io {
+private fn with_body_of(req: http.Request, src: Option[Source], l: Lease) -> Result[http.Request, ioerror.Error] uses io {
     match src {
         None => Ok(req)
         Some(x) => {
@@ -1240,43 +1240,43 @@ fn with_body_of(req: http.Request, src: Option[Source], l: Lease) -> Result[http
     }
 }
 
-fn without(hs: List[http.Header], name: str) -> List[http.Header] {
+private fn without(hs: List[http.Header], name: str) -> List[http.Header] {
     let mut out: List[http.Header] = List.new()
     for h in hs { if !http.eq_ci_s(h.name, name) { out.push(h) } }
     out
 }
 
-type Lease = | One(c: client.Conn, reused: bool) | Mux(c: h2.Client, reused: bool)
+private type Lease = | One(c: client.Conn, reused: bool) | Mux(c: h2.Client, reused: bool)
 
-type Taken = { lease: Option[Lease], dead: List[client.Conn], dead_mux: List[h2.Client] }
+private type Taken = { lease: Option[Lease], dead: List[client.Conn], dead_mux: List[h2.Client] }
 
 /// An idle connection that cannot be used: the server closed it, it has bytes nobody asked for, or it failed.
-fn is_stale(c: client.Conn) -> bool uses net, io, clock {
+private fn is_stale(c: client.Conn) -> bool uses net, io, clock {
     match c.transport().try_recv(1) {
         Ok(r) => r.is_some()
         Err(e) => true
     }
 }
 
-fn close_left(b: Option[Incoming]) uses net, io, clock, threads {
+private fn close_left(b: Option[Incoming]) uses net, io, clock, threads {
     match b {
         Some(x) => { x.close() }
         None => {}
     }
 }
 
-fn idempotent(m: List[u8]) -> bool {
+private fn idempotent(m: List[u8]) -> bool {
     http.eq_s(m, "GET") || http.eq_s(m, "HEAD") || http.eq_s(m, "PUT") || http.eq_s(m, "DELETE") || http.eq_s(m, "OPTIONS") || http.eq_s(m, "TRACE")
 }
 
 // ---- HTTP/2
 
-fn conn_specific(n: List[u8]) -> bool {
+private fn conn_specific(n: List[u8]) -> bool {
     http.eq_s(n, "connection") || http.eq_s(n, "keep-alive") || http.eq_s(n, "proxy-connection") || http.eq_s(n, "transfer-encoding") || http.eq_s(n, "upgrade") || http.eq_s(n, "host")
 }
 
 /// Opens the stream of `req` and sends its body (one in `req.stream` with `idle` for each piece).
-fn send_h2(c: h2.Client, req: http.Request, decode: Option[compression.Limits], idle: time.Duration, dl: time.Deadline, stop: Option[task.CancellationToken], made: sync.Lock[List[h2.Stream]]) -> Result[h2.Stream, h2.Error] uses io, clock {
+private fn send_h2(c: h2.Client, req: http.Request, decode: Option[compression.Limits], idle: time.Duration, dl: time.Deadline, stop: Option[task.CancellationToken], made: sync.Lock[List[h2.Stream]]) -> Result[h2.Stream, h2.Error] uses io, clock {
     let mut q = req.copy()
     match http.check_headers(q.headers) {
         Ok(z) => {}
@@ -1327,7 +1327,7 @@ fn send_h2(c: h2.Client, req: http.Request, decode: Option[compression.Limits], 
 
 /// One request as a stream of `c`: like `h2.Client.fetch`, with a cap on the body, `Accept-Encoding` and decoding, and the
 /// headers checked as http/1.1 ones are.
-fn fetch_h2(c: h2.Client, req: http.Request, max_body: usize, decode: Option[compression.Limits], idle: time.Duration, dl0: time.Deadline, stop: Option[task.CancellationToken], made: sync.Lock[List[h2.Stream]]) -> Result[http.Response, h2.Error] uses io, clock {
+private fn fetch_h2(c: h2.Client, req: http.Request, max_body: usize, decode: Option[compression.Limits], idle: time.Duration, dl0: time.Deadline, stop: Option[task.CancellationToken], made: sync.Lock[List[h2.Stream]]) -> Result[http.Response, h2.Error] uses io, clock {
     let st = send_h2(c, req, decode, idle, dl0, stop, made)?
     // after a streamed body the response has the time to itself
     let dl = if req.stream.is_some() { time.after(idle) } else { dl0 }
@@ -1376,7 +1376,7 @@ fn fetch_h2(c: h2.Client, req: http.Request, max_body: usize, decode: Option[com
 }
 
 /// The response a header block of HTTP/2 is, without its body.
-fn h2_response(head: List[http.Header]) -> http.Response {
+private fn h2_response(head: List[http.Header]) -> http.Response {
     let mut status: i32 = 0
     match http.find_s(head, ":status") {
         Some(v) => {
@@ -1395,7 +1395,7 @@ fn h2_response(head: List[http.Header]) -> http.Response {
 // ---- URLs
 
 /// Where a request goes: the scheme, the host (lowercase; a name, IPv4 or IPv6), the port and the origin-form target.
-type Target = { secure: bool, host: List[u8], port: i32, path: List[u8] }
+private type Target = { secure: bool, host: List[u8], port: i32, path: List[u8] }
 
 impl Target {
     /// `scheme://host[:port]` (the port when it is not the scheme's own): the pool's key.
@@ -1413,11 +1413,11 @@ impl Target {
     }
 }
 
-fn same_origin(a: Target, b: Target) -> bool {
+private fn same_origin(a: Target, b: Target) -> bool {
     a.secure == b.secure && a.port == b.port && bytes.eq(a.host, b.host)
 }
 
-fn without_fragment(u: List[u8]) -> List[u8] {
+private fn without_fragment(u: List[u8]) -> List[u8] {
     match bytes.find_byte(u, 35, 0) {
         Some(i) => bytes.slice(u, 0, i)
         None => u
@@ -1425,7 +1425,7 @@ fn without_fragment(u: List[u8]) -> List[u8] {
 }
 
 /// An absolute `http://` or `https://` URL.
-fn absolute(u: List[u8]) -> Result[Target, String] {
+private fn absolute(u: List[u8]) -> Result[Target, String] {
     let p = match secure.parse_url(without_fragment(u)) {
         Ok(x) => x
         Err(e) => { return Err(e) }
@@ -1435,7 +1435,7 @@ fn absolute(u: List[u8]) -> Result[Target, String] {
 }
 
 /// The scheme of `r` when it starts with one (`ftp:`, `mailto:`): letters, digits, `+`, `-`, `.` up to a `:` before any `/`, `?`, `#`.
-fn scheme_of(r: List[u8]) -> Option[List[u8]] {
+private fn scheme_of(r: List[u8]) -> Option[List[u8]] {
     let mut i: usize = 0
     while i < r.len() {
         let c = r[i]
@@ -1448,7 +1448,7 @@ fn scheme_of(r: List[u8]) -> Option[List[u8]] {
 }
 
 /// RFC 3986 section 5.2.4 on a path.
-fn remove_dots(path: List[u8]) -> List[u8] {
+private fn remove_dots(path: List[u8]) -> List[u8] {
     let mut out: List[List[u8]] = List.new()
     let segs = bytes.split(path, 47)
     let mut i: usize = 0
@@ -1468,7 +1468,7 @@ fn remove_dots(path: List[u8]) -> List[u8] {
 }
 
 /// `r` (a URL reference: what `Location` or a call says) resolved against `base` (RFC 3986 section 5.2).
-fn resolve(base: Target, r0: List[u8]) -> Result[Target, String] {
+private fn resolve(base: Target, r0: List[u8]) -> Result[Target, String] {
     let r = without_fragment(trim(r0))
     for c in r {
         if c <= 32 || c >= 127 { return Err(String.from("a URL with a space, a control byte or a non-ASCII byte (encode it)")) }
@@ -1524,13 +1524,13 @@ fn resolve(base: Target, r0: List[u8]) -> Result[Target, String] {
     Ok(Target(base.secure, base.host.copy(), base.port, target))
 }
 
-fn trim(s: List[u8]) -> List[u8] { http.trim_ows(s) }
+private fn trim(s: List[u8]) -> List[u8] { http.trim_ows(s) }
 
 // ---- redirect and header helpers
 
-fn is_redirect(st: i32) -> bool { st == 301 || st == 302 || st == 303 || st == 307 || st == 308 }
+private fn is_redirect(st: i32) -> bool { st == 301 || st == 302 || st == 303 || st == 307 || st == 308 }
 
-fn too_many(n: usize) -> String {
+private fn too_many(n: usize) -> String {
     let mut s = String.from("too many redirects (the limit is ")
     s.append(String.from_int(n as i64))
     s.push_str(")")
@@ -1538,7 +1538,7 @@ fn too_many(n: usize) -> String {
 }
 
 /// The headers of a request to another origin: no credentials, and no `Host` that named the first one.
-fn strip_credentials(hs: List[http.Header]) -> List[http.Header] {
+private fn strip_credentials(hs: List[http.Header]) -> List[http.Header] {
     let mut out: List[http.Header] = List.new()
     for h in hs {
         let drop = http.eq_ci_s(h.name, "authorization") || http.eq_ci_s(h.name, "proxy-authorization") || http.eq_ci_s(h.name, "cookie") || http.eq_ci_s(h.name, "host")
@@ -1548,7 +1548,7 @@ fn strip_credentials(hs: List[http.Header]) -> List[http.Header] {
 }
 
 /// The headers of a request that lost its body.
-fn strip_content(hs: List[http.Header]) -> List[http.Header] {
+private fn strip_content(hs: List[http.Header]) -> List[http.Header] {
     let mut out: List[http.Header] = List.new()
     for h in hs {
         let n = http.lower(h.name)
@@ -1558,7 +1558,7 @@ fn strip_content(hs: List[http.Header]) -> List[http.Header] {
 }
 
 /// `hs` with the jar's cookies `cv` added to a `Cookie` header the program may have set itself.
-fn with_cookie(hs: List[http.Header], cv: List[u8]) -> List[http.Header] {
+private fn with_cookie(hs: List[http.Header], cv: List[u8]) -> List[http.Header] {
     let mut out: List[http.Header] = List.new()
     let mut mine: List[u8] = List.new()
     for h in hs {

@@ -38,12 +38,12 @@ import crypto
 import http
 
 /// The `SameSite` attribute: `SsUnset` writes none (a browser treats it as Lax).
-pub type SameSite = | SsUnset | SsLax | SsStrict | SsNone
+type SameSite = | SsUnset | SsLax | SsStrict | SsNone
 
 /// A cookie as a server sets it, or as `Set-Cookie` carried it. `max_age` is in seconds (a
 /// number of 0 or less deletes the cookie), `expires` is a Unix time in seconds. A name-value
 /// pair is `name` and `value` (the value is the bytes between `=` and `;`, quotes included).
-pub type Cookie = {
+type Cookie = {
     name: List[u8],
     value: List[u8],
     path: Option[List[u8]],
@@ -57,12 +57,12 @@ pub type Cookie = {
 }
 
 /// A cookie with no attributes.
-pub fn new(name: List[u8], value: List[u8]) -> Cookie {
+fn new(name: List[u8], value: List[u8]) -> Cookie {
     Cookie(name, value, None, None, None, None, false, false, SsUnset, false)
 }
 
 /// `new` from text.
-pub fn text(name: str, value: str) -> Cookie { new(sys.lit(name), sys.lit(value)) }
+fn text(name: str, value: str) -> Cookie { new(sys.lit(name), sys.lit(value)) }
 
 impl Cookie {
     /// Sets `Path`.
@@ -115,12 +115,12 @@ impl Cookie {
 // ---- character classes
 
 /// Whether `c` is a `cookie-octet` (RFC 6265 section 4.1.1): `%x21 / %x23-2B / %x2D-3A / %x3C-5B / %x5D-7E`.
-pub fn is_cookie_octet(c: u8) -> bool {
+fn is_cookie_octet(c: u8) -> bool {
     c == 33 || (c >= 35 && c <= 43) || (c >= 45 && c <= 58) || (c >= 60 && c <= 91) || (c >= 93 && c <= 126)
 }
 
 /// Whether `v` is a valid cookie value to send: `cookie-octet`s, optionally in one pair of double quotes.
-pub fn valid_value(v: List[u8]) -> bool {
+fn valid_value(v: List[u8]) -> bool {
     let mut from: usize = 0
     let mut to = v.len()
     if v.len() >= 2 && v[0] == 34 && v[v.len() - 1] == 34 {
@@ -136,18 +136,18 @@ pub fn valid_value(v: List[u8]) -> bool {
 }
 
 /// Whether `n` is a valid cookie name: a non-empty HTTP token.
-pub fn valid_name(n: List[u8]) -> bool { n.len() > 0 && http.is_token(n) }
+fn valid_name(n: List[u8]) -> bool { n.len() > 0 && http.is_token(n) }
 
-fn is_ctl(c: u8) -> bool { (c < 32 && c != 9) || c == 127 }
+private fn is_ctl(c: u8) -> bool { (c < 32 && c != 9) || c == 127 }
 
-fn attr_value_ok(v: List[u8]) -> bool {
+private fn attr_value_ok(v: List[u8]) -> bool {
     for c in v {
         if c < 32 || c == 127 || c == 59 || c > 126 { return false }
     }
     true
 }
 
-fn domain_ok(v: List[u8]) -> bool {
+private fn domain_ok(v: List[u8]) -> bool {
     if v.len() == 0 || v.len() > 253 { return false }
     for c in v {
         let ok = bytes.is_alpha(c) || bytes.is_digit(c) || c == 45 || c == 46 || c == 95
@@ -156,12 +156,12 @@ fn domain_ok(v: List[u8]) -> bool {
     true
 }
 
-fn has_prefix_ci(name: List[u8], p: str) -> bool {
+private fn has_prefix_ci(name: List[u8], p: str) -> bool {
     let q = sys.lit(p)
     name.len() >= q.len() && http.eq_ci(bytes.slice(name, 0, q.len()), q)
 }
 
-fn is_slash(p: Option[List[u8]]) -> bool {
+private fn is_slash(p: Option[List[u8]]) -> bool {
     match p {
         Some(v) => v.len() == 1 && v[0] == 47
         None => false
@@ -169,7 +169,7 @@ fn is_slash(p: Option[List[u8]]) -> bool {
 }
 
 /// Checks the rules that tie attributes together (the prefixes, `SameSite=None`, `Partitioned`).
-fn check_rules(c: Cookie) -> Result[(), String] {
+private fn check_rules(c: Cookie) -> Result[(), String] {
     if has_prefix_ci(c.name, "__Secure-") && !c.secure { return Err(String.from("a __Secure- cookie needs Secure")) }
     if has_prefix_ci(c.name, "__Host-") {
         if !c.secure { return Err(String.from("a __Host- cookie needs Secure")) }
@@ -181,7 +181,7 @@ fn check_rules(c: Cookie) -> Result[(), String] {
 
 // ---- building Set-Cookie
 
-fn put(out: List[u8], a: str, v: List[u8]) -> List[u8] {
+private fn put(out: List[u8], a: str, v: List[u8]) -> List[u8] {
     let mut o = out.copy()
     bytes.append(inout o, sys.lit(a))
     bytes.append(inout o, v)
@@ -191,7 +191,7 @@ fn put(out: List[u8], a: str, v: List[u8]) -> List[u8] {
 /// The value of a `Set-Cookie` header for `c`: `name=value` and its attributes, in the order Domain,
 /// Path, Expires, Max-Age, Secure, HttpOnly, SameSite, Partitioned. Err for anything that would make
 /// a broken or dangerous header (see the module comment).
-pub fn build(c: Cookie) -> Result[List[u8], String] {
+fn build(c: Cookie) -> Result[List[u8], String] {
     if !valid_name(c.name) { return Err(String.from("cookie: the name is not a token")) }
     if !valid_value(c.value) { return Err(String.from("cookie: the value has a byte that is not allowed (use a signed or private jar, or encode it)")) }
     if c.name.len() + c.value.len() > 4096 { return Err(String.from("cookie: name and value are over 4096 bytes")) }
@@ -233,7 +233,7 @@ pub fn build(c: Cookie) -> Result[List[u8], String] {
 }
 
 /// Adds `Set-Cookie: <build(c)>` to `r` (a response may carry many). Err (and no header) when `build` refuses.
-pub fn add(inout r: http.Response, c: Cookie) -> Result[(), String] {
+fn add(inout r: http.Response, c: Cookie) -> Result[(), String] {
     let v = build(c)?
     r.headers.push(http.Header(sys.lit("Set-Cookie"), v))
     Ok(())
@@ -241,11 +241,11 @@ pub fn add(inout r: http.Response, c: Cookie) -> Result[(), String] {
 
 // ---- dates (RFC 6265 section 5.1.1)
 
-fn is_date_delim(c: u8) -> bool {
+private fn is_date_delim(c: u8) -> bool {
     c == 9 || (c >= 32 && c <= 47) || (c >= 59 && c <= 64) || (c >= 91 && c <= 96) || (c >= 123 && c <= 126)
 }
 
-fn month_of(t: List[u8]) -> i64 {
+private fn month_of(t: List[u8]) -> i64 {
     if t.len() < 3 { return 0 }
     let m = http.lower(bytes.slice(t, 0, 3))
     let names = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
@@ -258,7 +258,7 @@ fn month_of(t: List[u8]) -> i64 {
 }
 
 /// `1..=max_digits` digits at the start of `t`: (value, digits used); (0, 0) when there are none.
-fn lead_digits(t: List[u8], max_digits: usize) -> (i64, usize) {
+private fn lead_digits(t: List[u8], max_digits: usize) -> (i64, usize) {
     let mut n: i64 = 0
     let mut k: usize = 0
     while k < t.len() && k < max_digits && bytes.is_digit(t[k]) {
@@ -269,7 +269,7 @@ fn lead_digits(t: List[u8], max_digits: usize) -> (i64, usize) {
 }
 
 /// A token of the form `h:m:s` (1 or 2 digits each; anything may follow the seconds): hour, minute, second.
-fn clock_of(t: List[u8]) -> Option[(i64, i64, i64)] {
+private fn clock_of(t: List[u8]) -> Option[(i64, i64, i64)] {
     let (h, a) = lead_digits(t, 2)
     if a == 0 || a >= t.len() || t[a] != 58 { return None }
     let r1 = bytes.slice(t, a + 1, t.len())
@@ -282,7 +282,7 @@ fn clock_of(t: List[u8]) -> Option[(i64, i64, i64)] {
     Some((h, m, s))
 }
 
-fn days_from_civil(y0: i64, m: i64, d: i64) -> i64 {
+private fn days_from_civil(y0: i64, m: i64, d: i64) -> i64 {
     let y = if m <= 2 { y0 - 1 } else { y0 }
     let yy = if y >= 0 { y } else { y - 399 }
     let era = yy / 400
@@ -295,7 +295,7 @@ fn days_from_civil(y0: i64, m: i64, d: i64) -> i64 {
 
 /// Reads a cookie date the way RFC 6265 section 5.1.1 does (any of the old formats): Unix seconds, or
 /// None when it has no time, day, month and year, or a field is out of range, or the year is before 1601.
-pub fn parse_date(v: List[u8]) -> Option[i64] {
+fn parse_date(v: List[u8]) -> Option[i64] {
     let mut have_time = false
     let mut have_day = false
     let mut have_month = false
@@ -343,7 +343,7 @@ pub fn parse_date(v: List[u8]) -> Option[i64] {
 
 // ---- parsing Set-Cookie
 
-fn trim_wsp(s: List[u8]) -> List[u8] {
+private fn trim_wsp(s: List[u8]) -> List[u8] {
     let mut a: usize = 0
     let mut b = s.len()
     while a < b && (s[a] == 32 || s[a] == 9) { a += 1 }
@@ -351,7 +351,7 @@ fn trim_wsp(s: List[u8]) -> List[u8] {
     bytes.slice(s, a, b)
 }
 
-fn parse_max_age(v: List[u8]) -> Option[i64] {
+private fn parse_max_age(v: List[u8]) -> Option[i64] {
     if v.len() == 0 { return None }
     let neg = v[0] == 45
     let digits = if neg { bytes.slice(v, 1, v.len()) } else { v }
@@ -368,7 +368,7 @@ fn parse_max_age(v: List[u8]) -> Option[i64] {
 /// Parses the value of a `Set-Cookie` header (6265 section 5.2, with the limits and prefix rules of 6265bis).
 /// Err: a control byte, no `=`, an empty or non-token name, `name=value` over 4096 bytes, or a broken
 /// `__Secure-`/`__Host-` prefix. An attribute that is unknown or malformed is skipped, as a user agent does.
-pub fn parse_set_cookie(line: List[u8]) -> Result[Cookie, String] {
+fn parse_set_cookie(line: List[u8]) -> Result[Cookie, String] {
     for c in line {
         if is_ctl(c) { return Err(String.from("set-cookie: control byte")) }
     }
@@ -439,7 +439,7 @@ pub fn parse_set_cookie(line: List[u8]) -> Result[Cookie, String] {
 }
 
 /// Every `Set-Cookie` header of `hs` that parses (the others are skipped).
-pub fn parse_set_cookies(hs: List[http.Header]) -> List[Cookie] {
+fn parse_set_cookies(hs: List[http.Header]) -> List[Cookie] {
     let mut out: List[Cookie] = List.new()
     for h in hs {
         if http.eq_ci_s(h.name, "set-cookie") {
@@ -457,7 +457,7 @@ pub fn parse_set_cookies(hs: List[http.Header]) -> List[Cookie] {
 /// Parses the value of one `Cookie` header into (name, value) pairs in order: pairs are separated by
 /// `;`, a pair with no `=`, an empty or non-token name or a control byte is skipped, spaces around
 /// name and value are dropped, and a value keeps its quotes. At most 4096 bytes per pair.
-pub fn parse_cookie_header(v: List[u8]) -> List[http.Header] {
+fn parse_cookie_header(v: List[u8]) -> List[http.Header] {
     let mut out: List[http.Header] = List.new()
     for part in bytes.split(v, 59) {
         let p = trim_wsp(part)
@@ -477,7 +477,7 @@ pub fn parse_cookie_header(v: List[u8]) -> List[http.Header] {
 }
 
 /// The cookies of every `Cookie` header of `hs` (HTTP/2 may send several), in order.
-pub fn cookies_of(hs: List[http.Header]) -> List[http.Header] {
+fn cookies_of(hs: List[http.Header]) -> List[http.Header] {
     let mut out: List[http.Header] = List.new()
     for h in hs {
         if http.eq_ci_s(h.name, "cookie") {
@@ -488,17 +488,17 @@ pub fn cookies_of(hs: List[http.Header]) -> List[http.Header] {
 }
 
 /// The cookies a request carries.
-pub fn request_cookies(q: http.Request) -> List[http.Header] { cookies_of(q.headers) }
+fn request_cookies(q: http.Request) -> List[http.Header] { cookies_of(q.headers) }
 
 /// The value of the first cookie called `name` in the request (the first wins: browsers send the
 /// most specific path first), quotes kept.
-pub fn request_cookie(q: http.Request, name: str) -> Option[List[u8]] {
+fn request_cookie(q: http.Request, name: str) -> Option[List[u8]] {
     http.find(request_cookies(q), sys.lit(name))
 }
 
 /// A `Cookie` header value from (name, value) pairs: `a=1; b=2`. Err for a pair that is not a valid
 /// name and value (a `;` or a control byte in it could add cookies).
-pub fn cookie_header(pairs: List[http.Header]) -> Result[List[u8], String] {
+fn cookie_header(pairs: List[http.Header]) -> Result[List[u8], String] {
     let mut out: List[u8] = List.new()
     for p in pairs {
         if !valid_name(p.name) { return Err(String.from("cookie: the name is not a token")) }
@@ -513,7 +513,7 @@ pub fn cookie_header(pairs: List[http.Header]) -> Result[List[u8], String] {
 
 // ---- keys
 
-fn check_keys(keys: List[List[u8]], what: str) -> Result[(), String] {
+private fn check_keys(keys: List[List[u8]], what: str) -> Result[(), String] {
     if keys.len() == 0 { return Err(String.from("cookie: a jar needs at least one key")) }
     for k in keys {
         if k.len() < 32 { return Err(String.from("cookie: a key is at least 32 bytes")) }
@@ -524,22 +524,22 @@ fn check_keys(keys: List[List[u8]], what: str) -> Result[(), String] {
 /// What a jar found in a cookie: the plain `value` and which key (an index into the jar's list)
 /// made it. `current` is true for the first key: when it is false, set the cookie again so that the
 /// client holds one made with the newest key (rotation).
-pub type Opened = { value: List[u8], key_index: usize, current: bool }
+type Opened = { value: List[u8], key_index: usize, current: bool }
 
 // ---- the signed jar
 
 /// Signs cookie values with HMAC-SHA-256 (the value stays readable by the client, but it cannot
 /// change it or move it to another cookie). Make one with `signed_jar`.
-pub type SignedJar = { keys: List[List[u8]] }
+type SignedJar = { keys: List[List[u8]] }
 
 /// A signed jar. `keys` (each at least 32 bytes, at least one): the first signs, all of them verify, so
 /// a new key is put first and the old one stays until the cookies it signed have expired.
-pub fn signed_jar(keys: List[List[u8]]) -> Result[SignedJar, String] {
+fn signed_jar(keys: List[List[u8]]) -> Result[SignedJar, String] {
     check_keys(keys, "signed")?
     Ok(SignedJar(keys))
 }
 
-fn mac_input(name: List[u8], value: List[u8]) -> List[u8] {
+private fn mac_input(name: List[u8], value: List[u8]) -> List[u8] {
     // a name is a token, which has no `=`: name and value cannot trade bytes
     let mut m = name.copy()
     m.push(61)
@@ -547,7 +547,7 @@ fn mac_input(name: List[u8], value: List[u8]) -> List[u8] {
     m
 }
 
-fn tag_of(key: List[u8], name: List[u8], value: List[u8]) -> Result[List[u8], String] {
+private fn tag_of(key: List[u8], name: List[u8], value: List[u8]) -> Result[List[u8], String] {
     match crypto.hmac(crypto.hmac_key(crypto.Sha256, key), mac_input(name, value)) {
         Ok(t) => Ok(t.bytes)
         Err(e) => Err(crypto.error_text(e))
@@ -614,11 +614,11 @@ impl SignedJar {
 /// Encrypts cookie values with AES-256-GCM, so the client can neither read nor change them. The
 /// cookie's name is the associated data: a value moved to another cookie does not open. Make one
 /// with `private_jar`.
-pub type PrivateJar = { keys: List[List[u8]] }
+type PrivateJar = { keys: List[List[u8]] }
 
 /// A private jar. `keys`: each exactly 32 bytes (at least one); the first encrypts, all of them decrypt (rotation as for `signed_jar`).
 /// Err when the crypto backend has no AES-GCM.
-pub fn private_jar(keys: List[List[u8]]) -> Result[PrivateJar, String] {
+fn private_jar(keys: List[List[u8]]) -> Result[PrivateJar, String] {
     check_keys(keys, "private")?
     for k in keys {
         if k.len() != 32 { return Err(String.from("cookie: a private jar key is exactly 32 bytes")) }

@@ -11,7 +11,7 @@ import std.time
 /// and waits for writability only when the send buffer is full (the common response fits at once:
 /// one system call, where waiting first is a registration with the poller and a park for a socket
 /// that is nearly always writable).
-pub fn send_by(c: i32, data: List[u8], dl: time.Deadline) -> bool uses net, io, clock {
+fn send_by(c: i32, data: List[u8], dl: time.Deadline) -> bool uses net, io, clock {
     let total = data.len()
     let mut sent: usize = 0
     while sent < total {
@@ -35,7 +35,7 @@ pub fn send_by(c: i32, data: List[u8], dl: time.Deadline) -> bool uses net, io, 
 
 /// Half-close, read and drop what the peer still sends until it closes or `dl`, then close: the peer
 /// reads our last response instead of a reset.
-pub fn linger_close(c: i32, dl: time.Deadline) uses net, io, clock {
+fn linger_close(c: i32, dl: time.Deadline) uses net, io, clock {
     let z = net.shutdown(c, net.SHUT_WRITE)
     let mut going = true
     // (a peer that never stops sending is always ready: the deadline ends it)

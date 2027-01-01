@@ -31,7 +31,7 @@ import http.sock
 /// could not; `notify(ms)`: close_notify, best effort, waiting at most `ms` milliseconds for the socket. `alpn` is the negotiated protocol (empty:
 /// none), `suite` the cipher suite name, `peer_certs` the peer's certificates (DER, leaf first;
 /// empty for a client that sent none).
-pub type Secure = {
+type Secure = {
     ready: fn() -> bool,
     recv: fn(usize) -> Result[Option[List[u8]], ioerror.Error],
     send: fn(List[u8], time.Deadline) -> bool,
@@ -42,22 +42,22 @@ pub type Secure = {
 }
 
 /// A connection: the socket and, over TLS, its session.
-pub type Transport = { fd: i32, sec: Option[Secure] }
+type Transport = { fd: i32, sec: Option[Secure] }
 
 /// Runs the server side of TLS on an accepted socket (the handshake, before its own deadline) and
 /// returns the transport; `reload(chain_pem, key_pem)` swaps the certificate used for the
 /// connections accepted after it. Built by http/secure; given to `server.Config.secure`.
-pub type Acceptor = {
+type Acceptor = {
     accept: fn(i32) -> Result[Transport, ioerror.Error],
     reload: fn(List[u8], List[u8]) -> Result[(), ioerror.Error]
 }
 
 /// Runs the client side of TLS on a connected socket before the deadline. Built by http/secure
 /// (it holds the host name to verify and the trust store); given to `client.connect_host_secure`.
-pub type Connector = fn(i32, time.Deadline) -> Result[Secure, ioerror.Error]
+type Connector = fn(i32, time.Deadline) -> Result[Secure, ioerror.Error]
 
 /// A plain connection on `fd`.
-pub fn plain(fd: i32) -> Transport { Transport(fd, None) }
+fn plain(fd: i32) -> Transport { Transport(fd, None) }
 
 impl Transport {
     fn is_secure(self) -> bool { self.sec.is_some() }

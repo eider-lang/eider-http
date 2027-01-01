@@ -23,12 +23,12 @@ import std.task
 import http
 import http.router
 
-pub type Check = { name: List[u8], run: fn() -> Result[(), String] }
+type Check = { name: List[u8], run: fn() -> Result[(), String] }
 
 /// The checks and the drain flag (shared by copies).
-pub type Health = { draining: atomic.Atomic, checks: List[Check] }
+type Health = { draining: atomic.Atomic, checks: List[Check] }
 
-pub fn new() -> Health { Health(atomic.new(0), List.new()) }
+fn new() -> Health { Health(atomic.new(0), List.new()) }
 
 impl Health {
     /// Adds a readiness check called `name` (letters, digits and `-_.` are sent as they are;
@@ -95,7 +95,7 @@ impl Health {
     }
 }
 
-fn clean(n: List[u8]) -> List[u8] {
+private fn clean(n: List[u8]) -> List[u8] {
     let mut o: List[u8] = List.new()
     for c in n {
         if bytes.is_alpha(c) || bytes.is_digit(c) || c == 45 || c == 95 || c == 46 { o.push(c) } else { o.push(95) }
@@ -103,7 +103,7 @@ fn clean(n: List[u8]) -> List[u8] {
     o
 }
 
-fn reply(status: i32, body: List[u8]) -> http.Response {
+private fn reply(status: i32, body: List[u8]) -> http.Response {
     let mut r = http.json_response(status, body)
     r.set_header("Cache-Control", sys.lit("no-store"))
     r

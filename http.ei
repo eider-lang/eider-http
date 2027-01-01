@@ -17,7 +17,7 @@ import std.ioerror
 import std.stream
 import std.time
 
-pub type Header = { name: List[u8], value: List[u8] }
+type Header = { name: List[u8], value: List[u8] }
 
 /// A request. `target` is the request-target as received; `path` (still percent-encoded)
 /// and `query` (after `?`, empty when there is none) are split from it. `version` is 10 or
@@ -28,7 +28,7 @@ pub type Header = { name: List[u8], value: List[u8] }
 /// unless a middleware such as `middleware.timeout` set one): a handler that waits for
 /// something should wait no longer. `ctx` holds values middleware hands to the handlers it
 /// wraps (`request_id`, `principal`; see `get_ctx`).
-pub type Request = {
+type Request = {
     method: List[u8],
     target: List[u8],
     path: List[u8],
@@ -49,26 +49,26 @@ pub type Request = {
 /// the connection after this response. `ctx` carries values back out to the middleware
 /// around a handler (the `principal` an authentication layer found, for the access log); it
 /// is never sent.
-pub type Response = { status: i32, headers: List[Header], body: List[u8], version: i32, keep_alive: bool, ctx: List[Header], stream: Option[Stream] }
+type Response = { status: i32, headers: List[Header], body: List[u8], version: i32, keep_alive: bool, ctx: List[Header], stream: Option[Stream] }
 
 /// What a server decides about a request's body once its head is in and before a byte of the
 /// body is read (`parse.Parser.set_plan`, `router.Router.planner`): `max_body` the longest body
 /// this route accepts (0: the server's `Limits.max_body`; a Content-Length over it is answered
 /// 413 without reading the body, a chunked body is cut off at it), `stream` whether the handler
 /// gets the body as a reader (`Request.stream`) instead of buffered in `Request.body`.
-pub type Plan = { max_body: usize, stream: bool }
+type Plan = { max_body: usize, stream: bool }
 
 /// A route's `Plan` from the method and the (percent-encoded) path of a request.
-pub type Planner = fn(List[u8], List[u8]) -> Plan
+type Planner = fn(List[u8], List[u8]) -> Plan
 
 /// A request body read as it arrives (`Plan.stream`; `Request.body` is then empty). `pull(max,
 /// dl)` gives 1 to `max` bytes, or none at the end of the body; it waits for the client no
 /// longer than `dl` and the server's read timeout (the gap between two reads, not the whole
 /// body) and fails when the body is over its limit, malformed or cut short. It implements
 /// `stream.Reader`. What the handler leaves unread is read and dropped by the server.
-pub type Pull = fn(usize, time.Deadline) -> Result[List[u8], ioerror.Error]
+type Pull = fn(usize, time.Deadline) -> Result[List[u8], ioerror.Error]
 
-pub type Body = { pull: Pull }
+type Body = { pull: Pull }
 
 impl stream.Reader for Body {
     fn read(inout self, max: usize) -> Result[List[u8], ioerror.Error] uses io {
@@ -90,7 +90,7 @@ impl stream.Reader for Body {
 /// stream should end. A chunked response has nothing to read: over HTTP/1.1 its `recv` waits
 /// until `dl` (`TimedOut`) or until the client has gone (`BrokenPipe`), so a stream that has
 /// nothing to send can tell that nobody listens any more.
-pub type Duplex = {
+type Duplex = {
     recv: fn(usize, time.Deadline) -> Result[List[u8], ioerror.Error],
     send: fn(List[u8]) -> Result[(), ioerror.Error],
     stopping: fn() -> bool,
@@ -106,7 +106,7 @@ pub type Duplex = {
 /// the plain bytes, and the connection is closed after them. `raw` true: the head is written as it is (an upgrade, `101 Switching
 /// Protocols`) and the bytes that follow are the stream's own protocol; the connection is
 /// closed when `run` returns.
-pub type Stream = { run: fn(Duplex), raw: bool }
+type Stream = { run: fn(Duplex), raw: bool }
 
 impl Duplex {
     /// Writes `data`.
@@ -130,29 +130,29 @@ impl Duplex {
 /// What answers requests: the router's routes, `server.serve`'s argument, what every
 /// middleware takes and returns. A closure takes the capabilities of the function that
 /// writes it, so a handler can do what its author can.
-pub type Handler = fn(Request) -> Response
+type Handler = fn(Request) -> Response
 
 /// A layer around a handler (middleware.ei): `middleware.chain` applies a
 /// List of them.
-pub type Middleware = fn(Handler) -> Handler
+type Middleware = fn(Handler) -> Handler
 
 /// Parser limits. A message over a limit is refused (with 414 for a long request line, 431
 /// for headers, 413 for a body): `max_line` bytes per line (request line, status line,
 /// header, chunk-size line), `max_headers` header fields (trailers count too), `max_head`
 /// bytes for the whole head, `max_body` bytes of body (after chunked decoding).
-pub type Limits = { max_line: usize, max_headers: usize, max_head: usize, max_body: usize }
+type Limits = { max_line: usize, max_headers: usize, max_head: usize, max_body: usize }
 
 /// 8 KiB lines, 100 headers, a 64 KiB head, a 1 MiB body.
-pub fn limits() -> Limits { Limits(8192, 100, 65536, 1048576) }
+fn limits() -> Limits { Limits(8192, 100, 65536, 1048576) }
 
 // ---- byte classes (RFC 9110 5.6.2)
 
-pub fn is_tchar(c: u8) -> bool {
+fn is_tchar(c: u8) -> bool {
     if bytes.is_alpha(c) || bytes.is_digit(c) { return true }
     c == 33 || c == 35 || c == 36 || c == 37 || c == 38 || c == 39 || c == 42 || c == 43 || c == 45 || c == 46 || c == 94 || c == 95 || c == 96 || c == 124 || c == 126
 }
 
-pub fn is_token(s: List[u8]) -> bool {
+fn is_token(s: List[u8]) -> bool {
     if s.len() == 0 { return false }
     for c in s {
         if !is_tchar(c) { return false }
@@ -162,28 +162,28 @@ pub fn is_token(s: List[u8]) -> bool {
 
 /// A byte allowed in a field value: visible ASCII, obs-text (0x80-0xFF), SP and HTAB (no
 /// CR, LF, NUL or other control characters).
-pub fn is_value_byte(c: u8) -> bool { c == 9 || (c >= 32 && c != 127) }
+fn is_value_byte(c: u8) -> bool { c == 9 || (c >= 32 && c != 127) }
 
-pub fn valid_value(v: List[u8]) -> bool {
+fn valid_value(v: List[u8]) -> bool {
     for c in v {
         if !is_value_byte(c) { return false }
     }
     true
 }
 
-fn lower_byte(c: u8) -> u8 {
+private fn lower_byte(c: u8) -> u8 {
     if c >= 65 && c <= 90 { return c + 32 }
     c
 }
 
-pub fn lower(s: List[u8]) -> List[u8] {
+fn lower(s: List[u8]) -> List[u8] {
     let mut out: List[u8] = List.new()
     for c in s { out.push(lower_byte(c)) }
     out
 }
 
 /// ASCII case-insensitive equality.
-pub fn eq_ci(a: List[u8], b: List[u8]) -> bool {
+fn eq_ci(a: List[u8], b: List[u8]) -> bool {
     if a.len() != b.len() { return false }
     for i in 0..a.len() {
         if lower_byte(a[i]) != lower_byte(b[i]) { return false }
@@ -192,7 +192,7 @@ pub fn eq_ci(a: List[u8], b: List[u8]) -> bool {
 }
 
 /// Equality with a literal (nothing is allocated for the literal).
-pub fn eq_s(a: List[u8], b: str) -> bool {
+fn eq_s(a: List[u8], b: str) -> bool {
     let n = b.len()
     if a.len() != n { return false }
     for i in 0..n {
@@ -202,7 +202,7 @@ pub fn eq_s(a: List[u8], b: str) -> bool {
 }
 
 /// ASCII case-insensitive equality with a literal (nothing is allocated for the literal).
-pub fn eq_ci_s(a: List[u8], b: str) -> bool {
+fn eq_ci_s(a: List[u8], b: str) -> bool {
     let n = b.len()
     if a.len() != n { return false }
     for i in 0..n {
@@ -212,7 +212,7 @@ pub fn eq_ci_s(a: List[u8], b: str) -> bool {
 }
 
 /// `s` without leading and trailing SP and HTAB (OWS).
-pub fn trim_ows(s: List[u8]) -> List[u8] {
+fn trim_ows(s: List[u8]) -> List[u8] {
     let mut a: usize = 0
     let mut z = s.len()
     while a < z && (s[a] == 32 || s[a] == 9) { a += 1 }
@@ -221,7 +221,7 @@ pub fn trim_ows(s: List[u8]) -> List[u8] {
 }
 
 /// The elements of a comma-separated list (`#element`), trimmed, empty ones dropped.
-pub fn list_items(v: List[u8]) -> List[List[u8]] {
+fn list_items(v: List[u8]) -> List[List[u8]] {
     let mut out: List[List[u8]] = List.new()
     for part in bytes.split(v, 44) {
         let t = trim_ows(part)
@@ -232,7 +232,7 @@ pub fn list_items(v: List[u8]) -> List[List[u8]] {
 
 /// The media type of a Content-Type value, lowercased, without parameters
 /// ("Application/JSON; charset=utf-8" is "application/json").
-pub fn media_type(v: List[u8]) -> List[u8] {
+fn media_type(v: List[u8]) -> List[u8] {
     let cut = match bytes.find_byte(v, 59, 0) {
         Some(i) => i
         None => v.len()
@@ -242,7 +242,7 @@ pub fn media_type(v: List[u8]) -> List[u8] {
 
 /// Equality that takes the same time wherever `a` and `b` differ (it still depends on their
 /// lengths): for comparing secrets such as tokens and passwords.
-pub fn eq_ct(a: List[u8], b: List[u8]) -> bool {
+fn eq_ct(a: List[u8], b: List[u8]) -> bool {
     if a.len() != b.len() { return false }
     let mut diff: u8 = 0
     for i in 0..a.len() { diff = diff | (a[i] ^ b[i]) }
@@ -252,7 +252,7 @@ pub fn eq_ct(a: List[u8], b: List[u8]) -> bool {
 // ---- headers
 
 /// The value of the first header called `name` (case-insensitive).
-pub fn find(hs: List[Header], name: List[u8]) -> Option[List[u8]] {
+fn find(hs: List[Header], name: List[u8]) -> Option[List[u8]] {
     for h in hs {
         if eq_ci(h.name, name) { return Some(h.value) }
     }
@@ -260,7 +260,7 @@ pub fn find(hs: List[Header], name: List[u8]) -> Option[List[u8]] {
 }
 
 /// How many headers are called `name`.
-pub fn count(hs: List[Header], name: List[u8]) -> usize {
+fn count(hs: List[Header], name: List[u8]) -> usize {
     let mut n: usize = 0
     for h in hs {
         if eq_ci(h.name, name) { n += 1 }
@@ -269,7 +269,7 @@ pub fn count(hs: List[Header], name: List[u8]) -> usize {
 }
 
 /// The value of the first header called `name`, a literal (case-insensitive).
-pub fn find_s(hs: List[Header], name: str) -> Option[List[u8]] {
+fn find_s(hs: List[Header], name: str) -> Option[List[u8]] {
     for h in hs {
         if eq_ci_s(h.name, name) { return Some(h.value) }
     }
@@ -277,7 +277,7 @@ pub fn find_s(hs: List[Header], name: str) -> Option[List[u8]] {
 }
 
 /// How many headers are called `name`, a literal.
-pub fn count_s(hs: List[Header], name: str) -> usize {
+fn count_s(hs: List[Header], name: str) -> usize {
     let mut n: usize = 0
     for h in hs {
         if eq_ci_s(h.name, name) { n += 1 }
@@ -286,7 +286,7 @@ pub fn count_s(hs: List[Header], name: str) -> usize {
 }
 
 /// `hs` without the headers called `name`.
-pub fn without(hs: List[Header], name: List[u8]) -> List[Header] {
+fn without(hs: List[Header], name: List[u8]) -> List[Header] {
     let mut out: List[Header] = List.new()
     for h in hs {
         if !eq_ci(h.name, name) { out.push(h) }
@@ -296,7 +296,7 @@ pub fn without(hs: List[Header], name: List[u8]) -> List[Header] {
 
 /// Whether the comma-separated header `name` has the element `token` (case-insensitive),
 /// over every field with that name.
-pub fn has_token(hs: List[Header], name: List[u8], token: List[u8]) -> bool {
+fn has_token(hs: List[Header], name: List[u8], token: List[u8]) -> bool {
     for h in hs {
         if eq_ci(h.name, name) {
             for t in list_items(h.value) {
@@ -308,7 +308,7 @@ pub fn has_token(hs: List[Header], name: List[u8], token: List[u8]) -> bool {
 }
 
 /// `has_token` with literals for the name and the token.
-pub fn has_token_s(hs: List[Header], name: str, token: str) -> bool {
+fn has_token_s(hs: List[Header], name: str, token: str) -> bool {
     for h in hs {
         if eq_ci_s(h.name, name) {
             for t in list_items(h.value) {
@@ -372,7 +372,7 @@ impl Response {
 
 /// The first parameter called `want` in a query string, decoded (`+` is a space); None when
 /// absent or badly encoded.
-pub fn query_value(query: List[u8], want: List[u8]) -> Option[List[u8]] {
+fn query_value(query: List[u8], want: List[u8]) -> Option[List[u8]] {
     for kv in bytes.split(query, 38) {
         if kv.len() == 0 { continue }
         let mut k = kv.copy()
@@ -397,29 +397,29 @@ pub fn query_value(query: List[u8], want: List[u8]) -> Option[List[u8]] {
 // ---- building messages
 
 /// A request for the client: `target` is the origin-form path and query ("/rpc?x=1").
-pub fn request(method: str, target: List[u8]) -> Request {
+fn request(method: str, target: List[u8]) -> Request {
     let (p, q) = split_target(target)
     Request(sys.lit(method), target, p, q, 11, List.new(), List.new(), List.new(), true, List.new(), time.never(), List.new(), None)
 }
 
 /// A response with no headers and no body.
-pub fn response(status: i32) -> Response { Response(status, List.new(), List.new(), 11, true, List.new(), None) }
+fn response(status: i32) -> Response { Response(status, List.new(), List.new(), 11, true, List.new(), None) }
 
 /// A response with a body and its Content-Type.
-pub fn respond(status: i32, content_type: str, body: List[u8]) -> Response {
+fn respond(status: i32, content_type: str, body: List[u8]) -> Response {
     let mut hs: List[Header] = List.new()
     hs.push(Header(sys.lit("Content-Type"), sys.lit(content_type)))
     Response(status, hs, body, 11, true, List.new(), None)
 }
 
 /// A `text/plain` response.
-pub fn text(status: i32, body: str) -> Response { respond(status, "text/plain; charset=utf-8", sys.lit(body)) }
+fn text(status: i32, body: str) -> Response { respond(status, "text/plain; charset=utf-8", sys.lit(body)) }
 
 /// An `application/json` response (the body must be JSON text).
-pub fn json_response(status: i32, body: List[u8]) -> Response { respond(status, "application/json", body) }
+fn json_response(status: i32, body: List[u8]) -> Response { respond(status, "application/json", body) }
 
 /// A plain-text error response: the status and its reason phrase as the body.
-pub fn error_response(status: i32) -> Response {
+fn error_response(status: i32) -> Response {
     let mut b = bytes.from_u64(status as u64)
     b.push(32)
     bytes.append(inout b, reason(status))
@@ -430,7 +430,7 @@ pub fn error_response(status: i32) -> Response {
 /// (path, query) of a request-target: origin-form "/a?b" is ("/a", "b"); absolute-form
 /// "http://host/a?b" is ("/a", "b") too (RFC 9112 3.2.2); anything else ("*", an authority)
 /// is (target, "").
-pub fn split_target(t: List[u8]) -> (List[u8], List[u8]) {
+fn split_target(t: List[u8]) -> (List[u8], List[u8]) {
     if t.len() > 0 && t[0] == 47 {
         // origin-form, the usual one: nothing to rebuild
         match bytes.find_byte(t, 63, 0) {
@@ -467,7 +467,7 @@ pub fn split_target(t: List[u8]) -> (List[u8], List[u8]) {
 
 // ---- percent-encoding (RFC 3986 2.1)
 
-fn hexval(c: u8) -> i32 {
+private fn hexval(c: u8) -> i32 {
     if c >= 48 && c <= 57 { return (c - 48) as i32 }
     if c >= 97 && c <= 102 { return (c - 87) as i32 }
     if c >= 65 && c <= 70 { return (c - 55) as i32 }
@@ -475,7 +475,7 @@ fn hexval(c: u8) -> i32 {
 }
 
 /// `s` with `%XX` decoded (and `+` as a space when `plus`); None for a malformed escape.
-pub fn pct_decode(s: List[u8], plus: bool) -> Option[List[u8]] {
+fn pct_decode(s: List[u8], plus: bool) -> Option[List[u8]] {
     // nothing to decode (the usual segment or value): the text itself
     let mut plain = true
     for c in s {
@@ -507,14 +507,14 @@ pub fn pct_decode(s: List[u8], plus: bool) -> Option[List[u8]] {
     Some(out)
 }
 
-fn hex_upper(n: u8) -> u8 {
+private fn hex_upper(n: u8) -> u8 {
     if n < 10 { return 48 + n }
     55 + n
 }
 
 /// `s` percent-encoded for a path segment or a query value: everything but the unreserved
 /// characters (ALPHA DIGIT `-` `.` `_` `~`) becomes `%XX`.
-pub fn pct_encode(s: List[u8]) -> List[u8] {
+fn pct_encode(s: List[u8]) -> List[u8] {
     let mut out: List[u8] = List.new()
     for c in s {
         if bytes.is_alpha(c) || bytes.is_digit(c) || c == 45 || c == 46 || c == 95 || c == 126 {
@@ -531,10 +531,10 @@ pub fn pct_encode(s: List[u8]) -> List[u8] {
 // ---- status codes
 
 /// The reason phrase of a status code ("" for an unknown one).
-pub fn reason(status: i32) -> List[u8] { sys.lit(reason_str(status)) }
+fn reason(status: i32) -> List[u8] { sys.lit(reason_str(status)) }
 
 /// The reason phrase of a status code as a literal ("" for an unknown one).
-pub fn reason_str(status: i32) -> str {
+fn reason_str(status: i32) -> str {
     match status {
         100 => "Continue"
         101 => "Switching Protocols"
@@ -578,13 +578,13 @@ pub fn reason_str(status: i32) -> str {
 }
 
 /// Whether a response with this status never has a body (1xx, 204, 304).
-pub fn bodyless(status: i32) -> bool { (status >= 100 && status < 200) || status == 204 || status == 304 }
+fn bodyless(status: i32) -> bool { (status >= 100 && status < 200) || status == 204 || status == 304 }
 
 // ---- writing
 
 /// Err with the first header a program set that can't be written: a name that isn't a
 /// token, or a value with CR, LF or another control character (header injection).
-pub fn check_headers(hs: List[Header]) -> Result[bool, String] {
+fn check_headers(hs: List[Header]) -> Result[bool, String] {
     for h in hs {
         if !is_token(h.name) {
             let mut m = String.from("invalid header name ")
@@ -601,7 +601,7 @@ pub fn check_headers(hs: List[Header]) -> Result[bool, String] {
 }
 
 // `s` with bytes outside printable ASCII as `\xNN`, quoted (for messages)
-fn json_ish(s: List[u8]) -> List[u8] {
+private fn json_ish(s: List[u8]) -> List[u8] {
     let mut out = sys.lit("\"")
     for c in s {
         if c >= 32 && c < 127 && c != 34 && c != 92 {
@@ -616,11 +616,11 @@ fn json_ish(s: List[u8]) -> List[u8] {
     out
 }
 
-fn is_framing(name: List[u8]) -> bool {
+private fn is_framing(name: List[u8]) -> bool {
     eq_ci_s(name, "content-length") || eq_ci_s(name, "transfer-encoding") || eq_ci_s(name, "connection")
 }
 
-fn put_header(inout out: List[u8], name: List[u8], value: List[u8]) {
+private fn put_header(inout out: List[u8], name: List[u8], value: List[u8]) {
     out.extend(name)
     out.push(58)
     out.push(32)
@@ -630,12 +630,12 @@ fn put_header(inout out: List[u8], name: List[u8], value: List[u8]) {
 }
 
 /// Appends a literal's bytes (no list is made for it).
-fn put_s(inout out: List[u8], s: str) {
+private fn put_s(inout out: List[u8], s: str) {
     for i in 0..s.len() { out.push(s.byte(i)) }
 }
 
 /// `name: value` with a literal name.
-fn put_header_s(inout out: List[u8], name: str, value: List[u8]) {
+private fn put_header_s(inout out: List[u8], name: str, value: List[u8]) {
     put_s(inout out, name)
     out.push(58)
     out.push(32)
@@ -645,7 +645,7 @@ fn put_header_s(inout out: List[u8], name: str, value: List[u8]) {
 }
 
 /// The decimal digits of `n`.
-fn put_u64(inout out: List[u8], n: u64) {
+private fn put_u64(inout out: List[u8], n: u64) {
     let mut div: u64 = 1
     while n / div >= 10 { div = div * 10 }
     let mut rest = n.copy()
@@ -661,7 +661,7 @@ fn put_u64(inout out: List[u8], n: u64) {
 /// (none for 1xx and 204; for HEAD and 304 the length the body would have),
 /// `Connection: close` when `keep_alive` is false, then the body unless `head_only` or the
 /// status is bodyless. Err when a header can't be written (check_headers).
-pub fn write_response(r: Response, head_only: bool, keep_alive: bool, date: List[u8]) -> Result[List[u8], String] {
+fn write_response(r: Response, head_only: bool, keep_alive: bool, date: List[u8]) -> Result[List[u8], String] {
     check_headers(r.headers)?
     if r.status < 100 || r.status > 999 { return Err(String.from("invalid status code")) }
     // the head of a typical response fits in 192 bytes: one buffer, grown only past that
@@ -701,7 +701,7 @@ pub fn write_response(r: Response, head_only: bool, keep_alive: bool, date: List
 /// A request as bytes: the request line, `Host: <host>` (unless the program set one), the
 /// program's headers (minus framing headers), `Content-Length` when there is a body or the
 /// method usually has one, `Connection: close` when `keep_alive` is false, then the body.
-pub fn write_request(r: Request, host: List[u8], keep_alive: bool) -> Result[List[u8], String] {
+fn write_request(r: Request, host: List[u8], keep_alive: bool) -> Result[List[u8], String] {
     let m = r.method
     let sized = r.body.len() > 0 || bytes.eq(m, sys.lit("POST")) || bytes.eq(m, sys.lit("PUT")) || bytes.eq(m, sys.lit("PATCH"))
     let mut out = request_head(r, host, keep_alive, if sized { Some(bytes.from_u64(r.body.len() as u64)) } else { None }, false)?
@@ -711,7 +711,7 @@ pub fn write_request(r: Request, host: List[u8], keep_alive: bool) -> Result[Lis
 
 /// The head of a request whose body follows from `Request.stream`: as `write_request`, with a
 /// `Content-Length` of `size`, or `Transfer-Encoding: chunked` when the size is not known.
-pub fn write_request_head(r: Request, host: List[u8], keep_alive: bool, size: Option[u64]) -> Result[List[u8], String] {
+fn write_request_head(r: Request, host: List[u8], keep_alive: bool, size: Option[u64]) -> Result[List[u8], String] {
     match size {
         Some(n) => request_head(r, host, keep_alive, Some(bytes.from_u64(n)), false)
         None => request_head(r, host, keep_alive, None, true)
@@ -719,7 +719,7 @@ pub fn write_request_head(r: Request, host: List[u8], keep_alive: bool, size: Op
 }
 
 /// The size a streamed request's body will have: its `Content-Length` header, if there is one.
-pub fn stream_size(r: Request) -> Result[Option[u64], String] {
+fn stream_size(r: Request) -> Result[Option[u64], String] {
     let n = count(r.headers, sys.lit("content-length"))
     if n == 0 { return Ok(None) }
     let v = r.header("content-length").unwrap_or(List.new())
@@ -732,7 +732,7 @@ pub fn stream_size(r: Request) -> Result[Option[u64], String] {
     }
 }
 
-fn request_head(r: Request, host: List[u8], keep_alive: bool, length: Option[List[u8]], chunked: bool) -> Result[List[u8], String] {
+private fn request_head(r: Request, host: List[u8], keep_alive: bool, length: Option[List[u8]], chunked: bool) -> Result[List[u8], String] {
     check_headers(r.headers)?
     if !is_token(r.method) { return Err(String.from("invalid method")) }
     if r.target.len() == 0 { return Err(String.from("empty request target")) }
@@ -760,7 +760,7 @@ fn request_head(r: Request, host: List[u8], keep_alive: bool, length: Option[Lis
     Ok(out)
 }
 
-fn hex_lower(n: usize) -> List[u8] {
+private fn hex_lower(n: usize) -> List[u8] {
     if n == 0 { return sys.lit("0") }
     let mut rev: List[u8] = List.new()
     let mut v = n.copy()
@@ -780,7 +780,7 @@ fn hex_lower(n: usize) -> List[u8] {
 
 /// The body length that a streamed response states: its one `Content-Length` header, if that is a
 /// number and there is no `Transfer-Encoding`.
-pub fn declared_length(r: Response) -> Option[u64] {
+fn declared_length(r: Response) -> Option[u64] {
     if count_s(r.headers, "content-length") != 1 || count_s(r.headers, "transfer-encoding") > 0 { return None }
     let v = find_s(r.headers, "content-length")?
     if v.len() == 0 || v.len() > 18 { return None }
@@ -796,14 +796,14 @@ pub fn declared_length(r: Response) -> Option[u64] {
 /// `keep_alive` is false. Raw (an upgrade): the status line
 /// and all the program's headers but `Content-Length` and `Transfer-Encoding` (`Connection:
 /// Upgrade` and `Upgrade` are the program's), no body framing.
-pub fn write_stream_head(r: Response, raw: bool, keep_alive: bool, date: List[u8]) -> Result[List[u8], String] {
+fn write_stream_head(r: Response, raw: bool, keep_alive: bool, date: List[u8]) -> Result[List[u8], String] {
     stream_head(r, raw, true, keep_alive, date)
 }
 
 /// `write_stream_head` for a client that may not know the chunked coding (HTTP/1.0): with
 /// `chunks` false a body of unknown length has no `Transfer-Encoding`, and ends with the
 /// connection.
-pub fn stream_head(r: Response, raw: bool, chunks: bool, keep_alive: bool, date: List[u8]) -> Result[List[u8], String] {
+fn stream_head(r: Response, raw: bool, chunks: bool, keep_alive: bool, date: List[u8]) -> Result[List[u8], String] {
     check_headers(r.headers)?
     if r.status < 100 || r.status > 999 { return Err(String.from("invalid status code")) }
     let mut out = sys.lit("HTTP/1.1 ")
@@ -828,7 +828,7 @@ pub fn stream_head(r: Response, raw: bool, chunks: bool, keep_alive: bool, date:
 }
 
 /// One chunk of the chunked coding: `data` (not empty) with its size line.
-pub fn chunk(data: List[u8]) -> List[u8] {
+fn chunk(data: List[u8]) -> List[u8] {
     let mut out = hex_lower(data.len())
     bytes.append(inout out, sys.lit("\r\n"))
     bytes.append(inout out, data)
@@ -838,7 +838,7 @@ pub fn chunk(data: List[u8]) -> List[u8] {
 
 /// `body` in the chunked transfer coding, `size` bytes per chunk (at least 1), with the
 /// last chunk and no trailers.
-pub fn chunked(body: List[u8], size: usize) -> List[u8] {
+fn chunked(body: List[u8], size: usize) -> List[u8] {
     let step: usize = if size == 0 { 1 } else { size }
     let mut out: List[u8] = List.new()
     let mut i: usize = 0
@@ -856,13 +856,13 @@ pub fn chunked(body: List[u8], size: usize) -> List[u8] {
 
 // ---- dates (RFC 9110 5.6.7, IMF-fixdate)
 
-fn two(inout out: List[u8], n: i64) {
+private fn two(inout out: List[u8], n: i64) {
     out.push((48 + n / 10) as u8)
     out.push((48 + n % 10) as u8)
 }
 
 /// Seconds since the Unix epoch as an IMF-fixdate: "Sun, 06 Nov 1994 08:49:37 GMT".
-pub fn imf_date(unix: i64) -> List[u8] {
+fn imf_date(unix: i64) -> List[u8] {
     let secs: i64 = if unix < 0 { 0 } else { unix }
     let days = secs / 86400
     let rem = secs % 86400

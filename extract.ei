@@ -53,14 +53,14 @@ import http.problem
 import json as jsn
 
 /// The longest body `json` and `form` read unless a `_with` variant says otherwise: 1 MiB.
-pub const DEFAULT_MAX: usize = 1048576
+const DEFAULT_MAX: usize = 1048576
 
 /// The most keys a query string or a form may have.
-pub const MAX_KEYS: usize = 1000
+const MAX_KEYS: usize = 1000
 
 /// Why a request could not be read as the type asked for (see the module comment for the
 /// statuses).
-pub type Rejection =
+type Rejection =
     | Malformed(detail: List[u8])
     | UnsupportedMedia(got: List[u8], want: List[u8])
     | TooLarge(limit: usize)
@@ -120,7 +120,7 @@ impl Rejection {
 
 /// The decoder path of a failure: for a missing or unknown field, the field's own path (the
 /// decoder reports the record's).
-fn place(x: serialization.Error) -> List[u8] {
+private fn place(x: serialization.Error) -> List[u8] {
     for pre in List["missing field `", "unknown field `"] {
         let p = sys.lit(pre)
         if x.msg.len() > p.len() + 1 && bytes.eq(bytes.slice(x.msg, 0, p.len()), p) {
@@ -131,7 +131,7 @@ fn place(x: serialization.Error) -> List[u8] {
 }
 
 /// A decoder path (`lines[0].sku`) as a JSON pointer (`#/lines/0/sku`).
-fn pointer(path: List[u8]) -> List[u8] {
+private fn pointer(path: List[u8]) -> List[u8] {
     let mut toks: List[List[u8]] = List.new()
     let mut cur: List[u8] = List.new()
     let mut open = false
@@ -154,7 +154,7 @@ fn pointer(path: List[u8]) -> List[u8] {
 /// when the route streams. 413 over the limit (a streamed body is cut off as soon as it is over,
 /// not read whole), 400 for a body that cannot be read (malformed chunking, a client that
 /// went away), 408 when the client is too slow.
-pub fn read_body(req: http.Request, max: usize) -> Result[List[u8], Rejection] uses io, clock {
+fn read_body(req: http.Request, max: usize) -> Result[List[u8], Rejection] uses io, clock {
     match req.stream {
         Some(b) => {
             let mut body = b.copy()
@@ -183,7 +183,7 @@ pub fn read_body(req: http.Request, max: usize) -> Result[List[u8], Rejection] u
     }
 }
 
-fn media_ok_json(ct: List[u8]) -> bool {
+private fn media_ok_json(ct: List[u8]) -> bool {
     if bytes.eq(ct, sys.lit("application/json")) { return true }
     ct.len() > 5 && bytes.eq(bytes.slice(ct, ct.len() - 5, ct.len()), sys.lit("+json"))
 }
@@ -192,12 +192,12 @@ fn media_ok_json(ct: List[u8]) -> bool {
 
 /// The JSON body of `req` as a `T`: `Content-Type` `application/json` (or `application/x.+json`),
 /// at most `DEFAULT_MAX` bytes. See the module comment for the rejections.
-pub fn json[T: serialization.Deserialize](req: http.Request) -> Result[T, Rejection] uses io, clock {
+fn json[T: serialization.Deserialize](req: http.Request) -> Result[T, Rejection] uses io, clock {
     json_with(req, DEFAULT_MAX)
 }
 
 /// `json` with a body limit of `max` bytes.
-pub fn json_with[T: serialization.Deserialize](req: http.Request, max: usize) -> Result[T, Rejection] uses io, clock {
+fn json_with[T: serialization.Deserialize](req: http.Request, max: usize) -> Result[T, Rejection] uses io, clock {
     if !media_ok_json(req.content_type()) { return Err(UnsupportedMedia(req.content_type(), sys.lit("application/json"))) }
     let body = read_body(req, max)?
     json_bytes(body)
@@ -205,7 +205,7 @@ pub fn json_with[T: serialization.Deserialize](req: http.Request, max: usize) ->
 
 /// A JSON text as a `T`, within eider-json's limits for untrusted input: 400 when it is not JSON
 /// (or is empty), 422 when it does not fit `T`.
-pub fn json_bytes[T: serialization.Deserialize](body: List[u8]) -> Result[T, Rejection] {
+fn json_bytes[T: serialization.Deserialize](body: List[u8]) -> Result[T, Rejection] {
     if body.len() == 0 { return Err(Malformed(sys.lit("the request body is empty; a JSON value is required"))) }
     let doc = match jsn.parse_with(body, jsn.limits()) {
         Ok(d) => d
@@ -219,7 +219,7 @@ pub fn json_bytes[T: serialization.Deserialize](body: List[u8]) -> Result[T, Rej
 
 /// `x` as a JSON response with this status (`application/json`). A value that cannot be written
 /// (a `with` adapter that fails) is a 500 problem, not a panic.
-pub fn respond_json[T: serialization.Serialize](status: i32, x: T) -> http.Response {
+fn respond_json[T: serialization.Serialize](status: i32, x: T) -> http.Response {
     match jsn.to_bytes(x) {
         Ok(b) => http.json_response(status, b)
         Err(e) => problem.with_detail(500, bytes.concat(sys.lit("the answer cannot be encoded: "), serialization.error_text(e))).response()
@@ -231,9 +231,9 @@ pub fn respond_json[T: serialization.Serialize](status: i32, x: T) -> http.Respo
 /// A reader of flat text members for std/serialization: `names[i]` has the texts `groups[i]` (more than
 /// one when the key repeats). `idx` -1 is the map itself, `elem` -1 the whole group of member `idx`,
 /// else one text of it. `forced` names the members a list is wanted from (see `decode_text`).
-type Text = { names: List[List[u8]], groups: List[List[List[u8]]], forced: List[List[u8]], idx: i64, elem: i64, path: List[u8] }
+private type Text = { names: List[List[u8]], groups: List[List[List[u8]]], forced: List[List[u8]], idx: i64, elem: i64, path: List[u8] }
 
-fn one(t: Text) -> Result[List[u8], serialization.Error] {
+private fn one(t: Text) -> Result[List[u8], serialization.Error] {
     if t.idx < 0 { return Err(serialization.error_at(t.path.copy(), sys.lit("expected a value, found a map"))) }
     let g = t.groups[t.idx as usize].copy()
     if t.elem >= 0 { return Ok(g[t.elem as usize].copy()) }
@@ -241,7 +241,7 @@ fn one(t: Text) -> Result[List[u8], serialization.Error] {
     Ok(g[0].copy())
 }
 
-fn parsed(t: Text, what: str) -> Result[String, serialization.Error] {
+private fn parsed(t: Text, what: str) -> Result[String, serialization.Error] {
     let b = one(t)?
     match String.from_bytes(b) {
         Ok(s) => Ok(s)
@@ -249,7 +249,7 @@ fn parsed(t: Text, what: str) -> Result[String, serialization.Error] {
     }
 }
 
-fn numeral(s: List[u8], float: bool) -> bool {
+private fn numeral(s: List[u8], float: bool) -> bool {
     if s.len() == 0 { return false }
     for c in s {
         let digit = c >= 48 && c <= 57
@@ -341,9 +341,9 @@ impl serialization.Deserializer for Text {
     }
 }
 
-fn has(s: List[u8], p: str) -> bool { bytes.find(s, sys.lit(p), 0).is_some() }
+private fn has(s: List[u8], p: str) -> bool { bytes.find(s, sys.lit(p), 0).is_some() }
 
-fn starts(s: List[u8], p: str) -> bool {
+private fn starts(s: List[u8], p: str) -> bool {
     let q = sys.lit(p)
     s.len() >= q.len() && bytes.eq(bytes.slice(s, 0, q.len()), q)
 }
@@ -352,7 +352,7 @@ fn starts(s: List[u8], p: str) -> bool {
 /// one), and the reader cannot know the field's type before it is asked, so a field that turns
 /// out to want a list ("expected a list") is read again as one. `lenient`: a member no field
 /// takes is dropped, not an error.
-fn decode_text[T: serialization.Deserialize](names: List[List[u8]], groups: List[List[List[u8]]], lenient: bool) -> Result[T, serialization.Error] {
+private fn decode_text[T: serialization.Deserialize](names: List[List[u8]], groups: List[List[List[u8]]], lenient: bool) -> Result[T, serialization.Error] {
     let mut ns = names.copy()
     let mut gs = groups.copy()
     let mut forced: List[List[u8]] = List.new()
@@ -393,7 +393,7 @@ fn decode_text[T: serialization.Deserialize](names: List[List[u8]], groups: List
 /// The `key=value` pairs of urlencoded text, decoded (`+` is a space, `%XX`), grouped by key in
 /// the order first seen. 400 for a bad escape, text that is not UTF-8, or more than `MAX_KEYS`
 /// pairs.
-pub fn pairs(text: List[u8]) -> Result[(List[List[u8]], List[List[List[u8]]]), Rejection] {
+fn pairs(text: List[u8]) -> Result[(List[List[u8]], List[List[List[u8]]]), Rejection] {
     let mut names: List[List[u8]] = List.new()
     let mut groups: List[List[List[u8]]] = List.new()
     let mut n: usize = 0
@@ -435,7 +435,7 @@ pub fn pairs(text: List[u8]) -> Result[(List[List[u8]], List[List[List[u8]]]), R
     Ok((names, groups))
 }
 
-fn from_text[T: serialization.Deserialize](text: List[u8], source: str, lenient: bool) -> Result[T, Rejection] {
+private fn from_text[T: serialization.Deserialize](text: List[u8], source: str, lenient: bool) -> Result[T, Rejection] {
     let (names, groups) = pairs(text)?
     let got: Result[T, serialization.Error] = decode_text(names, groups, lenient)
     match got {
@@ -446,18 +446,18 @@ fn from_text[T: serialization.Deserialize](text: List[u8], source: str, lenient:
 
 /// The query string of `req` as a `T` (see the module comment). An absent query is an empty one:
 /// a `T` of only `Option` and `default` fields reads from it.
-pub fn query[T: serialization.Deserialize](req: http.Request) -> Result[T, Rejection] {
+fn query[T: serialization.Deserialize](req: http.Request) -> Result[T, Rejection] {
     from_text(req.query, "query", false)
 }
 
 /// The urlencoded form in the body of `req` (`Content-Type: application/x-www-form-urlencoded`,
 /// at most `DEFAULT_MAX` bytes) as a `T`, read like a query string.
-pub fn form[T: serialization.Deserialize](req: http.Request) -> Result[T, Rejection] uses io, clock {
+fn form[T: serialization.Deserialize](req: http.Request) -> Result[T, Rejection] uses io, clock {
     form_with(req, DEFAULT_MAX)
 }
 
 /// `form` with a body limit of `max` bytes.
-pub fn form_with[T: serialization.Deserialize](req: http.Request, max: usize) -> Result[T, Rejection] uses io, clock {
+fn form_with[T: serialization.Deserialize](req: http.Request, max: usize) -> Result[T, Rejection] uses io, clock {
     if !bytes.eq(req.content_type(), sys.lit("application/x-www-form-urlencoded")) {
         return Err(UnsupportedMedia(req.content_type(), sys.lit("application/x-www-form-urlencoded")))
     }
@@ -468,7 +468,7 @@ pub fn form_with[T: serialization.Deserialize](req: http.Request, max: usize) ->
 /// The path parameters the router matched (`req.params`: `/users/:id`) as a `T`. Parameters the
 /// type has no field for are ignored. A parameter that does not read as its field's type is 422
 /// (the route matched, the value is not valid).
-pub fn path[T: serialization.Deserialize](req: http.Request) -> Result[T, Rejection] {
+fn path[T: serialization.Deserialize](req: http.Request) -> Result[T, Rejection] {
     let mut names: List[List[u8]] = List.new()
     let mut groups: List[List[List[u8]]] = List.new()
     for p in req.params {

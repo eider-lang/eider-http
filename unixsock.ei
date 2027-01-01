@@ -48,10 +48,10 @@ import http.server
 
 /// How `listen` prepares and creates the socket. `mode`: the permission bits of the socket file (`None`: what the
 /// umask leaves of 0777); `remove_stale`: remove a socket file nobody listens on.
-pub type Options = { mode: Option[u32], remove_stale: bool }
+type Options = { mode: Option[u32], remove_stale: bool }
 
 /// The umask's default mode, stale socket files removed.
-pub fn options() -> Options { Options(None, true) }
+fn options() -> Options { Options(None, true) }
 
 impl Options {
     /// The socket file gets the permission bits `mode` (e.g. 0o660) from the moment it exists.
@@ -62,7 +62,7 @@ impl Options {
 }
 
 /// The abstract-namespace address `name` (Linux): a leading NUL byte and the name.
-pub fn abstract_addr(name: List[u8]) -> net.Addr {
+fn abstract_addr(name: List[u8]) -> net.Addr {
     let mut p: List[u8] = List.new()
     p.push(0)
     bytes.append(inout p, name)
@@ -71,7 +71,7 @@ pub fn abstract_addr(name: List[u8]) -> net.Addr {
 
 /// Whether a server listens at the socket file `path`: a probe connection that is accepted or waits in a full
 /// queue says yes; "connection refused" says no; any other failure is an Err (not ours to judge).
-fn listening(path: List[u8]) -> Result[bool, ioerror.Error] uses net, io {
+private fn listening(path: List[u8]) -> Result[bool, ioerror.Error] uses net, io {
     let s = net.socket(net.UNIX, net.STREAM, true)?
     let r = net.connect(s, net.unix(path))
     let z = fd.close(s)
@@ -86,7 +86,7 @@ fn listening(path: List[u8]) -> Result[bool, ioerror.Error] uses net, io {
 
 /// Makes the path free for `bind`: nothing there, or a stale socket file removed. Err for a live server, for a file that is
 /// not a socket, or for anything it cannot judge.
-fn clear_path(path: List[u8], o: Options) -> Result[(), ioerror.Error] uses net, io, fs {
+private fn clear_path(path: List[u8], o: Options) -> Result[(), ioerror.Error] uses net, io, fs {
     let st = match fs.lstat(path) {
         Ok(s) => s
         Err(e) => { return Ok(()) }
@@ -111,7 +111,7 @@ fn clear_path(path: List[u8], o: Options) -> Result[(), ioerror.Error] uses net,
 
 /// Removes the socket file at `path` if it is a socket (what a server does when it has stopped); true if it removed one.
 /// Another kind of file is left alone.
-pub fn remove(path: List[u8]) -> bool uses fs {
+fn remove(path: List[u8]) -> bool uses fs {
     let p = path.copy()
     match fs.lstat(p) {
         Ok(st) => {
@@ -125,7 +125,7 @@ pub fn remove(path: List[u8]) -> bool uses fs {
     }
 }
 
-fn path_ok(path: List[u8]) -> Result[List[u8], String] {
+private fn path_ok(path: List[u8]) -> Result[List[u8], String] {
     let p = path.copy()
     if p.len() == 0 { return Err(String.from("unix socket: an empty path (use abstract_addr for an abstract socket)")) }
     if bytes.find_byte(p, 0, 0).is_some() { return Err(String.from("unix socket: a NUL byte in the path")) }
@@ -135,7 +135,7 @@ fn path_ok(path: List[u8]) -> Result[List[u8], String] {
 
 /// Binds and listens on the unix socket `path` (see the module comment for stale files and permissions); serve it with
 /// `Server.serve`. `Server.addr()` is the path.
-pub fn listen(path: List[u8], cfg: server.Config, o: Options) -> Result[server.Server, ioerror.Error] uses net, io, clock, fs {
+fn listen(path: List[u8], cfg: server.Config, o: Options) -> Result[server.Server, ioerror.Error] uses net, io, clock, fs {
     let p = path_ok(path).map_err(ioerror.invalid_input)?
     clear_path(p, o)?
     match o.mode {
@@ -188,22 +188,22 @@ pub fn listen(path: List[u8], cfg: server.Config, o: Options) -> Result[server.S
 }
 
 /// Listens on the abstract socket `name` (Linux).
-pub fn listen_abstract(name: List[u8], cfg: server.Config) -> Result[server.Server, ioerror.Error] uses net, io {
+fn listen_abstract(name: List[u8], cfg: server.Config) -> Result[server.Server, ioerror.Error] uses net, io {
     server.listen(abstract_addr(name), cfg)
 }
 
 /// Connects to the unix socket `path` before `dl`; requests carry `Host: localhost`.
-pub fn connect(path: List[u8], dl: time.Deadline) -> Result[client.Conn, ioerror.Error] uses net, io, clock {
+fn connect(path: List[u8], dl: time.Deadline) -> Result[client.Conn, ioerror.Error] uses net, io, clock {
     connect_to(net.unix(path), sys.lit("localhost"), dl)
 }
 
 /// `connect`, with another `Host` header.
-pub fn connect_host(path: List[u8], host: List[u8], dl: time.Deadline) -> Result[client.Conn, ioerror.Error] uses net, io, clock {
+fn connect_host(path: List[u8], host: List[u8], dl: time.Deadline) -> Result[client.Conn, ioerror.Error] uses net, io, clock {
     connect_to(net.unix(path), host, dl)
 }
 
 /// Connects to any unix address (`abstract_addr(name)` too).
-pub fn connect_to(a: net.Addr, host: List[u8], dl: time.Deadline) -> Result[client.Conn, ioerror.Error] uses net, io, clock {
+fn connect_to(a: net.Addr, host: List[u8], dl: time.Deadline) -> Result[client.Conn, ioerror.Error] uses net, io, clock {
     if a.family != net.UNIX { return Err(ioerror.new(ioerror.InvalidInput, "unix socket: not a unix address")) }
     let mut c = client.connect(a, dl)?
     c.host = host
@@ -211,7 +211,7 @@ pub fn connect_to(a: net.Addr, host: List[u8], dl: time.Deadline) -> Result[clie
 }
 
 /// One request to the socket `path` on a new connection, closed afterwards (the Docker CLI's way).
-pub fn fetch(path: List[u8], req: http.Request, dl: time.Deadline) -> Result[http.Response, ioerror.Error] uses net, io, clock {
+fn fetch(path: List[u8], req: http.Request, dl: time.Deadline) -> Result[http.Response, ioerror.Error] uses net, io, clock {
     let mut c = connect(path, dl)?
     let mut r = req.copy()
     r.keep_alive = false
@@ -221,13 +221,13 @@ pub fn fetch(path: List[u8], req: http.Request, dl: time.Deadline) -> Result[htt
 }
 
 /// GET `target` from the socket `path` (one-shot).
-pub fn get(path: List[u8], target: str, dl: time.Deadline) -> Result[http.Response, ioerror.Error] uses net, io, clock {
+fn get(path: List[u8], target: str, dl: time.Deadline) -> Result[http.Response, ioerror.Error] uses net, io, clock {
     fetch(path, http.request("GET", sys.lit(target)), dl)
 }
 
 /// Starts prior-knowledge HTTP/2 (h2c) on a new connection to the unix socket `path`: the `h2.Client`'s `fetch` sends
 /// `localhost` as the authority. The server must have `Config.h2` set.
-pub fn connect_h2(path: List[u8], opt: h2.Options, dl: time.Deadline) -> Result[h2.Client, ioerror.Error] uses net, io, clock, threads {
+fn connect_h2(path: List[u8], opt: h2.Options, dl: time.Deadline) -> Result[h2.Client, ioerror.Error] uses net, io, clock, threads {
     let conn = connect(path, dl)?
     match h2.connect(h2.wire_of_transport(conn.transport()), opt) {
         Ok(c) => Ok(c.with_target("http".bytes(), conn.host.copy()))

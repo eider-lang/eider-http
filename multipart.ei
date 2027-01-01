@@ -74,7 +74,7 @@ import http.problem
 // ---- errors
 
 /// What went wrong, to act on. The HTTP status of each is `Error.status`.
-pub type Kind =
+type Kind =
     | NotMultipart
     | BadBoundary
     | Malformed
@@ -88,9 +88,9 @@ pub type Kind =
     | Unsafe
 
 /// A failure: its `kind` and a message for people.
-pub type Error = { kind: Kind, message: String }
+type Error = { kind: Kind, message: String }
 
-fn err(kind: Kind, message: str) -> Error { Error(kind, String.from(message)) }
+private fn err(kind: Kind, message: str) -> Error { Error(kind, String.from(message)) }
 
 impl Error {
     /// The response status: 415 for `NotMultipart`, 413 for a limit, 400 for the rest.
@@ -119,10 +119,10 @@ impl Error {
 /// header block, `max_part_bytes` for one part's body, `max_total_bytes` for everything read
 /// (preamble and epilogue included), `max_fields` parts that are not files (no `filename`).
 /// A limit of 0 is "none" except for `max_parts` and `max_fields`, where 0 refuses every part.
-pub type Limits = { max_parts: usize, max_header_bytes: usize, max_part_bytes: usize, max_total_bytes: usize, max_fields: usize }
+type Limits = { max_parts: usize, max_header_bytes: usize, max_part_bytes: usize, max_total_bytes: usize, max_fields: usize }
 
 /// 100 parts, 8 KiB of headers a part, 10 MiB a part, 32 MiB in all, 100 fields.
-pub fn limits() -> Limits { Limits(100, 8192, 10485760, 33554432, 100) }
+fn limits() -> Limits { Limits(100, 8192, 10485760, 33554432, 100) }
 
 // ---- parts
 
@@ -130,7 +130,7 @@ pub fn limits() -> Limits { Limits(100, 8192, 10485760, 33554432, 100) }
 /// run it through `safe_filename`), its `content_type` (the header, parameters included;
 /// `text/plain` for a field and `application/octet-stream` for a file without one) and all its
 /// `headers` in order.
-pub type Part = { name: List[u8], filename: Option[List[u8]], content_type: List[u8], headers: List[http.Header] }
+type Part = { name: List[u8], filename: Option[List[u8]], content_type: List[u8], headers: List[http.Header] }
 
 impl Part {
     /// The value of the part's header `name` (case-insensitive).
@@ -158,7 +158,7 @@ impl Part {
 /// name yourself) for a name with NUL or any other control character (CR and LF would split a
 /// header you copy it into), for an empty one, "." and "..", and one over 255 bytes. It does
 /// not otherwise change the name: keep the original only as text, and name your file yourself.
-pub fn safe_filename(raw: List[u8]) -> Option[List[u8]] {
+fn safe_filename(raw: List[u8]) -> Option[List[u8]] {
     let mut start: usize = 0
     for i in 0..raw.len() {
         let c = raw[i]
@@ -173,7 +173,7 @@ pub fn safe_filename(raw: List[u8]) -> Option[List[u8]] {
 }
 
 /// Whether `v` can be written into a header: no NUL, CR or LF.
-pub fn header_safe(v: List[u8]) -> bool {
+fn header_safe(v: List[u8]) -> bool {
     for c in v {
         if c == 0 || c == 10 || c == 13 { return false }
     }
@@ -182,13 +182,13 @@ pub fn header_safe(v: List[u8]) -> bool {
 
 // ---- header parameters
 
-fn is_blank(c: u8) -> bool { c == 32 || c == 9 }
+private fn is_blank(c: u8) -> bool { c == 32 || c == 9 }
 
 /// The first token of a header value (before its first `;`) and its `name=value` parameters:
 /// names lowercased, quoted strings unquoted (`\\` and `\"` are the only escapes, as in Go;
 /// any other backslash stays, which keeps `C:\dir\file` readable). None when a quote is not
 /// closed.
-pub fn params(v: List[u8]) -> Option[(List[u8], List[http.Header])] {
+fn params(v: List[u8]) -> Option[(List[u8], List[http.Header])] {
     let n = v.len()
     let mut i: usize = 0
     let mut first: List[u8] = List.new()
@@ -243,11 +243,11 @@ pub fn params(v: List[u8]) -> Option[(List[u8], List[http.Header])] {
     Some((http.trim_ows(first), out))
 }
 
-fn param(ps: List[http.Header], name: str) -> Option[List[u8]] { http.find_s(ps, name) }
+private fn param(ps: List[http.Header], name: str) -> Option[List[u8]] { http.find_s(ps, name) }
 
 /// The boundary of a `multipart/form-data` Content-Type value. `NotMultipart` for another
 /// media type, `BadBoundary` for a missing, empty, over-long (70) or ill-formed one.
-pub fn boundary_of(content_type: List[u8]) -> Result[List[u8], Error] {
+fn boundary_of(content_type: List[u8]) -> Result[List[u8], Error] {
     let pr = match params(content_type) {
         Some(x) => x
         None => { return Err(err(BadBoundary, "the Content-Type has an unclosed quote")) }
@@ -266,7 +266,7 @@ pub fn boundary_of(content_type: List[u8]) -> Result[List[u8], Error] {
 
 /// Whether `b` is a boundary RFC 2046 allows (1 to 70 of letters, digits and `'()+_,-./:=?`
 /// and spaces, not ending with a space).
-pub fn check_boundary(b: List[u8]) -> Result[bool, Error] {
+fn check_boundary(b: List[u8]) -> Result[bool, Error] {
     if b.len() == 0 { return Err(err(BadBoundary, "the boundary is empty")) }
     if b.len() > 70 { return Err(err(BadBoundary, "the boundary is longer than 70 characters")) }
     for c in b {
@@ -278,7 +278,7 @@ pub fn check_boundary(b: List[u8]) -> Result[bool, Error] {
 }
 
 // RFC 5987 ext-value: charset ' [language] ' percent-encoded
-fn ext_value(v: List[u8]) -> Option[List[u8]] {
+private fn ext_value(v: List[u8]) -> Option[List[u8]] {
     let a = match bytes.find_byte(v, 39, 0) {
         Some(i) => i
         None => { return None }
@@ -311,7 +311,7 @@ fn ext_value(v: List[u8]) -> Option[List[u8]] {
     None
 }
 
-fn has_nul(v: List[u8]) -> bool {
+private fn has_nul(v: List[u8]) -> bool {
     for c in v {
         if c == 0 { return true }
     }
@@ -319,7 +319,7 @@ fn has_nul(v: List[u8]) -> bool {
 }
 
 /// The part described by a header block (the lines, CRLF-separated, without the blank line).
-fn read_part(block: List[u8]) -> Result[Part, Error] {
+private fn read_part(block: List[u8]) -> Result[Part, Error] {
     let mut headers: List[http.Header] = List.new()
     if block.len() > 0 {
         let mut from: usize = 0
@@ -400,15 +400,15 @@ fn read_part(block: List[u8]) -> Result[Part, Error] {
 /// - `PartEnd`: the current part is complete.
 /// - `End`: the closing delimiter: the form is complete.
 /// - `Fail(e)`: refused; every later `next` gives the same.
-pub type Event = | More | Start(part: Part) | Data(b: List[u8]) | PartEnd | End | Fail(e: Error)
+type Event = | More | Start(part: Part) | Data(b: List[u8]) | PartEnd | End | Fail(e: Error)
 
-const PREAMBLE: i32 = 0
-const HEADERS: i32 = 1
-const BODY: i32 = 2
-const DONE: i32 = 3
+private const PREAMBLE: i32 = 0
+private const HEADERS: i32 = 1
+private const BODY: i32 = 2
+private const DONE: i32 = 3
 
 /// An incremental parser (see the module comment).
-pub type Parser = {
+type Parser = {
     delim: List[u8],
     lim: Limits,
     buf: List[u8],
@@ -424,7 +424,7 @@ pub type Parser = {
 }
 
 /// A parser for `boundary` (checked as `check_boundary` does).
-pub fn parser(boundary: List[u8], lim: Limits) -> Result[Parser, Error] {
+fn parser(boundary: List[u8], lim: Limits) -> Result[Parser, Error] {
     check_boundary(boundary)?
     // the stream is taken to start after a CRLF, so the first delimiter is found like the rest
     let mut d: List[u8] = List.new()
@@ -442,7 +442,7 @@ pub fn parser(boundary: List[u8], lim: Limits) -> Result[Parser, Error] {
 /// What follows a delimiter's text at `at`: (0, _) not known yet, (1, _) not a delimiter
 /// (content), (2, end) padding and CRLF up to `end` (another part), (3, end) `--` up to `end`
 /// (the last).
-fn classify(buf: List[u8], at: usize) -> (i32, usize) {
+private fn classify(buf: List[u8], at: usize) -> (i32, usize) {
     let n = buf.len()
     if at >= n { return (0, 0) }
     if buf[at] == 45 {
@@ -610,17 +610,17 @@ impl Parser {
 /// A parser fed from a `stream.Reader` (see the module comment). Call `next_part`, then
 /// `read` until it returns no bytes, then `next_part` again; `next_part` skips what is left
 /// of a part.
-pub type Form = { p: Parser, in_part: bool, finished: bool, carry: List[u8] }
+type Form = { p: Parser, in_part: bool, finished: bool, carry: List[u8] }
 
 /// A form for the multipart body of `boundary`.
-pub fn form(boundary: List[u8], lim: Limits) -> Result[Form, Error] {
+fn form(boundary: List[u8], lim: Limits) -> Result[Form, Error] {
     let p = parser(boundary, lim)?
     Ok(Form(p, false, false, List.new()))
 }
 
 /// A form for the request `q`: its `Content-Type` must be multipart/form-data with a
 /// boundary (415 and 400 otherwise).
-pub fn from_request(q: http.Request, lim: Limits) -> Result[Form, Error] {
+fn from_request(q: http.Request, lim: Limits) -> Result[Form, Error] {
     let ct = match q.header("content-type") {
         Some(c) => c
         None => { return Err(err(NotMultipart, "the request has no Content-Type")) }
@@ -628,7 +628,7 @@ pub fn from_request(q: http.Request, lim: Limits) -> Result[Form, Error] {
     form(boundary_of(ct)?, lim)
 }
 
-fn io_error(e: ioerror.Error) -> Error {
+private fn io_error(e: ioerror.Error) -> Error {
     if e.kind == ioerror.InvalidData {
         if bytes.find(e.message.bytes(), sys.lit("too large"), 0).is_some() {
             return Error(TotalTooLarge, e.message.copy())
@@ -730,17 +730,17 @@ impl Form {
 /// field (a part without `filename`) kept, longer is `PartTooLarge`; `max_memory` the largest
 /// file kept in memory, larger ones go to a temporary file in `spill_dir` (made if need be,
 /// mode 0600, a random name that does not come from the client), or are `PartTooLarge` when `spill_dir` is empty.
-pub type Config = { lim: Limits, max_field_bytes: usize, max_memory: usize, spill_dir: List[u8] }
+type Config = { lim: Limits, max_field_bytes: usize, max_memory: usize, spill_dir: List[u8] }
 
 /// The default limits, 64 KiB text fields, files up to 1 MiB in memory and no spilling.
-pub fn config() -> Config { Config(limits(), 65536, 1048576, List.new()) }
+fn config() -> Config { Config(limits(), 65536, 1048576, List.new()) }
 
 /// One collected part: `data` is its body, unless it was spilled to `path` (then `data` is
 /// empty); `size` is its length either way.
-pub type Field = { part: Part, data: List[u8], path: List[u8], size: usize }
+type Field = { part: Part, data: List[u8], path: List[u8], size: usize }
 
 /// The parts of a form, in order.
-pub type Collected = { fields: List[Field] }
+type Collected = { fields: List[Field] }
 
 impl Collected {
     /// The first part called `name`.
@@ -780,7 +780,7 @@ impl Collected {
     }
 }
 
-fn hex_name(n: usize) -> Result[List[u8], Error] uses io {
+private fn hex_name(n: usize) -> Result[List[u8], Error] uses io {
     match random.bytes(n as i64) {
         Ok(b) => Ok(bytes.hex(b))
         Err(e) => Err(Error(Io, e.message))
@@ -789,7 +789,7 @@ fn hex_name(n: usize) -> Result[List[u8], Error] uses io {
 
 /// Reads the rest of the form from `src` (see `Config`). On an error the files it made are
 /// deleted.
-pub fn collect[R: stream.Reader](inout f: Form, inout src: R, cfg: Config) -> Result[Collected, Error] uses io, fs {
+fn collect[R: stream.Reader](inout f: Form, inout src: R, cfg: Config) -> Result[Collected, Error] uses io, fs {
     let mut out = Collected(List.new())
     match collect_into(inout f, inout src, cfg, inout out) {
         Ok(z) => Ok(out)
@@ -800,7 +800,7 @@ pub fn collect[R: stream.Reader](inout f: Form, inout src: R, cfg: Config) -> Re
     }
 }
 
-fn collect_into[R: stream.Reader](inout f: Form, inout src: R, cfg: Config, inout out: Collected) -> Result[bool, Error] uses io, fs {
+private fn collect_into[R: stream.Reader](inout f: Form, inout src: R, cfg: Config, inout out: Collected) -> Result[bool, Error] uses io, fs {
     while true {
         let part = match f.next_part(inout src)? {
             Some(p) => p
@@ -848,7 +848,7 @@ fn collect_into[R: stream.Reader](inout f: Form, inout src: R, cfg: Config, inou
 
 /// Collects the multipart body of the request `q`, from its stream when the route streams
 /// bodies (`http.Plan.stream`) and from its buffered body otherwise.
-pub fn parse_request(q: http.Request, cfg: Config) -> Result[Collected, Error] uses io, fs {
+fn parse_request(q: http.Request, cfg: Config) -> Result[Collected, Error] uses io, fs {
     let mut f = from_request(q, cfg.lim)?
     match q.stream {
         Some(body) => {
@@ -865,10 +865,10 @@ pub fn parse_request(q: http.Request, cfg: Config) -> Result[Collected, Error] u
 // ---- writing
 
 /// A multipart body under construction.
-pub type Builder = { boundary: List[u8], out: List[u8], closed: bool }
+type Builder = { boundary: List[u8], out: List[u8], closed: bool }
 
 /// A builder with a random boundary (`----eider` and 32 hex digits).
-pub fn builder() -> Builder uses io {
+fn builder() -> Builder uses io {
     let mut b = sys.lit("----eider")
     match random.bytes(16) {
         Ok(r) => { bytes.append(inout b, bytes.hex(r)) }
@@ -878,14 +878,14 @@ pub fn builder() -> Builder uses io {
 }
 
 /// A builder with the boundary `boundary` (checked as `check_boundary`).
-pub fn builder_with(boundary: List[u8]) -> Result[Builder, Error] {
+fn builder_with(boundary: List[u8]) -> Result[Builder, Error] {
     check_boundary(boundary)?
     Ok(Builder(boundary, List.new(), false))
 }
 
 /// `v` as the inside of a quoted string: `"` and `\` escaped, CR and LF as %0D and %0A; Err
 /// for NUL.
-fn quoted(v: List[u8]) -> Result[List[u8], Error] {
+private fn quoted(v: List[u8]) -> Result[List[u8], Error] {
     let mut out: List[u8] = List.new()
     for c in v {
         if c == 0 { return Err(err(Unsafe, "a NUL in a name")) }

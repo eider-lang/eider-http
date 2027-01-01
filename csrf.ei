@@ -42,17 +42,17 @@ import http.problem
 // ---- cookies
 
 /// The SameSite attribute of a cookie.
-pub type SameSite = | Strict | Lax | CrossSite
+type SameSite = | Strict | Lax | CrossSite
 
 /// What a Set-Cookie carries besides the name and the value. `max_age` None: a session cookie.
-pub type CookieOpts = { path: List[u8], domain: Option[List[u8]], max_age: Option[i64], secure: bool, http_only: bool, same_site: SameSite }
+type CookieOpts = { path: List[u8], domain: Option[List[u8]], max_age: Option[i64], secure: bool, http_only: bool, same_site: SameSite }
 
 /// `Path=/; Secure; SameSite=Lax`, no Domain, no Max-Age, readable by scripts.
-pub fn cookie_opts() -> CookieOpts { CookieOpts(sys.lit("/"), None, None, true, false, Lax) }
+fn cookie_opts() -> CookieOpts { CookieOpts(sys.lit("/"), None, None, true, false, Lax) }
 
-fn is_cookie_octet(c: u8) -> bool { c > 32 && c < 127 && c != 34 && c != 44 && c != 59 && c != 92 }
+private fn is_cookie_octet(c: u8) -> bool { c > 32 && c < 127 && c != 34 && c != 44 && c != 59 && c != 92 }
 
-fn attr_ok(v: List[u8]) -> bool {
+private fn attr_ok(v: List[u8]) -> bool {
     for c in v {
         if c < 32 || c == 127 || c == 59 { return false }
     }
@@ -64,7 +64,7 @@ fn attr_ok(v: List[u8]) -> bool {
 /// semicolons or backslashes), when an attribute could break out of the header, when the name
 /// starts with `__Host-` without Secure, Path=/ and no Domain (or `__Secure-` without Secure),
 /// or when SameSite=None is not Secure.
-pub fn set_cookie(name: List[u8], value: List[u8], o: CookieOpts) -> Result[List[u8], String] {
+fn set_cookie(name: List[u8], value: List[u8], o: CookieOpts) -> Result[List[u8], String] {
     if !http.is_token(name) { return Err(String.from("the cookie name is not a token")) }
     for c in value {
         if !is_cookie_octet(c) { return Err(String.from("the cookie value has a character a cookie cannot carry")) }
@@ -112,7 +112,7 @@ pub fn set_cookie(name: List[u8], value: List[u8], o: CookieOpts) -> Result[List
 /// or when there are SEVERAL of that name (which one is the server's is ambiguous, and a
 /// cookie planted from a sibling domain is how an attacker makes it so). Surrounding double
 /// quotes are removed.
-pub fn cookie_value(req: http.Request, name: List[u8]) -> Option[List[u8]] {
+fn cookie_value(req: http.Request, name: List[u8]) -> Option[List[u8]] {
     let mut found: Option[List[u8]] = None
     let mut n = 0
     for h in req.headers {
@@ -136,10 +136,10 @@ pub fn cookie_value(req: http.Request, name: List[u8]) -> Option[List[u8]] {
 // ---- configuration
 
 /// How the session id of a request is found (None: no session yet).
-pub type SessionFn = fn(http.Request) -> Option[List[u8]]
+type SessionFn = fn(http.Request) -> Option[List[u8]]
 
 /// The session id is the cookie `name`.
-pub fn session_cookie(name: str) -> SessionFn {
+fn session_cookie(name: str) -> SessionFn {
     let n = sys.lit(name)
     |req: http.Request| -> Option[List[u8]] { cookie_value(req, n) }
 }
@@ -152,17 +152,17 @@ pub fn session_cookie(name: str) -> SessionFn {
 /// `allow_same_site` accepts `Sec-Fetch-Site: same-site`; `require_origin` refuses unsafe
 /// requests with neither `Origin` nor `Sec-Fetch-Site`; `max_age` is a token's lifetime in
 /// seconds (0: unlimited; the default is a day).
-pub type Config = { key: List[u8], cookie: List[u8], cookie_opts: CookieOpts, header: List[u8], session: SessionFn, origins: List[List[u8]], allow_same_site: bool, require_origin: bool, max_age: i64 }
+type Config = { key: List[u8], cookie: List[u8], cookie_opts: CookieOpts, header: List[u8], session: SessionFn, origins: List[List[u8]], allow_same_site: bool, require_origin: bool, max_age: i64 }
 
 /// A configuration signing with `key` (at least 32 bytes) and taking the session from `session`.
-pub fn new(key: List[u8], session: SessionFn) -> Result[Config, String] {
+fn new(key: List[u8], session: SessionFn) -> Result[Config, String] {
     if key.len() < 32 { return Err(String.from("the CSRF key needs at least 32 bytes")) }
     Ok(Config(key, sys.lit("__Host-csrf"), cookie_opts(), sys.lit("x-csrf-token"), session, List.new(), false, false, 86400))
 }
 
 // ---- tokens
 
-fn mac_of(cfg: Config, session: List[u8], nonce: List[u8], ts: List[u8]) -> List[u8] {
+private fn mac_of(cfg: Config, session: List[u8], nonce: List[u8], ts: List[u8]) -> List[u8] {
     let mut m = sys.lit("csrf-v1:")
     bytes.append(inout m, bytes.from_u64(session.len() as u64))
     m.push(58)
@@ -179,7 +179,7 @@ fn mac_of(cfg: Config, session: List[u8], nonce: List[u8], ts: List[u8]) -> List
 
 /// A token for `session` issued at `now` with a given 16-byte-or-so `nonce` (random in
 /// `generate`; a parameter for the tests).
-pub fn token_at(cfg: Config, session: List[u8], now: i64, nonce: List[u8]) -> List[u8] {
+fn token_at(cfg: Config, session: List[u8], now: i64, nonce: List[u8]) -> List[u8] {
     let n = encoding.base64_url(nonce).bytes()
     let ts = bytes.from_i64(now)
     let mut t = n.copy()
@@ -191,7 +191,7 @@ pub fn token_at(cfg: Config, session: List[u8], now: i64, nonce: List[u8]) -> Li
 }
 
 /// A fresh token for `session`, now.
-pub fn generate(cfg: Config, session: List[u8]) -> Result[List[u8], String] uses io, clock {
+fn generate(cfg: Config, session: List[u8]) -> Result[List[u8], String] uses io, clock {
     match crypto.random_bytes(16) {
         Ok(n) => Ok(token_at(cfg, session, time.unix_seconds(), n))
         Err(_) => Err(String.from("no randomness"))
@@ -199,11 +199,11 @@ pub fn generate(cfg: Config, session: List[u8]) -> Result[List[u8], String] uses
 }
 
 /// Why a token is not valid.
-pub type Why = | Malformed | BadMac | Expired | FromTheFuture
+type Why = | Malformed | BadMac | Expired | FromTheFuture
 
 /// Whether `token` is one this server issued for `session` and is still good at `now`: Ok(())
 /// as true. The MAC is compared in constant time.
-pub fn check_token_at(cfg: Config, session: List[u8], token: List[u8], now: i64) -> Result[bool, Why] {
+fn check_token_at(cfg: Config, session: List[u8], token: List[u8], now: i64) -> Result[bool, Why] {
     if token.len() > 256 { return Err(Malformed) }
     let parts = bytes.split(token, 46)
     if parts.len() != 3 { return Err(Malformed) }
@@ -227,7 +227,7 @@ pub fn check_token_at(cfg: Config, session: List[u8], token: List[u8], now: i64)
 // ---- the checks
 
 /// Why a request was refused.
-pub type Reject =
+type Reject =
     | BadOrigin
     | BadFetchSite
     | NoOrigin
@@ -237,7 +237,7 @@ pub type Reject =
     | BadToken(why: Why)
 
 /// A short description for a log line.
-pub fn reject_reason(r: Reject) -> String {
+fn reject_reason(r: Reject) -> String {
     match r {
         BadOrigin => String.from("Origin is not allowed")
         BadFetchSite => String.from("Sec-Fetch-Site says the request is not from this origin")
@@ -255,12 +255,12 @@ pub fn reject_reason(r: Reject) -> String {
 }
 
 /// Whether the method needs no CSRF check (RFC 9110 section 9.2.1: GET, HEAD, OPTIONS, TRACE).
-pub fn is_safe(method: List[u8]) -> bool {
+fn is_safe(method: List[u8]) -> bool {
     bytes.eq(method, sys.lit("GET")) || bytes.eq(method, sys.lit("HEAD")) || bytes.eq(method, sys.lit("OPTIONS")) || bytes.eq(method, sys.lit("TRACE"))
 }
 
 // the part of an origin after "scheme://"
-fn authority(origin: List[u8]) -> List[u8] {
+private fn authority(origin: List[u8]) -> List[u8] {
     match bytes.find(origin, sys.lit("://"), 0) {
         Some(i) => bytes.slice(origin, i + 3, origin.len())
         None => List.new()
@@ -268,7 +268,7 @@ fn authority(origin: List[u8]) -> List[u8] {
 }
 
 /// The origin check alone (step 1 above).
-pub fn check_origin(cfg: Config, req: http.Request) -> Result[bool, Reject] {
+fn check_origin(cfg: Config, req: http.Request) -> Result[bool, Reject] {
     match req.header("origin") {
         Some(o) => {
             if http.eq_ci_s(o, "null") { return Err(BadOrigin) }
@@ -299,7 +299,7 @@ pub fn check_origin(cfg: Config, req: http.Request) -> Result[bool, Reject] {
     }
 }
 
-fn session_of(cfg: Config, req: http.Request) -> List[u8] {
+private fn session_of(cfg: Config, req: http.Request) -> List[u8] {
     let f = cfg.session
     match f(req) {
         Some(s) => s
@@ -308,7 +308,7 @@ fn session_of(cfg: Config, req: http.Request) -> List[u8] {
 }
 
 /// The cookie token of the request when it is valid for the request's session at `now`.
-fn valid_cookie(cfg: Config, req: http.Request, now: i64) -> Option[List[u8]] {
+private fn valid_cookie(cfg: Config, req: http.Request, now: i64) -> Option[List[u8]] {
     let c = cookie_value(req, cfg.cookie)?
     match check_token_at(cfg, session_of(cfg, req), c, now) {
         Ok(_) => Some(c)
@@ -318,7 +318,7 @@ fn valid_cookie(cfg: Config, req: http.Request, now: i64) -> Option[List[u8]] {
 
 /// The whole check for an unsafe request, with the token `submitted` (the header's value or a
 /// form field's) at `now`.
-pub fn check_at(cfg: Config, req: http.Request, submitted: Option[List[u8]], now: i64) -> Result[bool, Reject] {
+fn check_at(cfg: Config, req: http.Request, submitted: Option[List[u8]], now: i64) -> Result[bool, Reject] {
     check_origin(cfg, req)?
     let c = match cookie_value(req, cfg.cookie) {
         Some(c) => c
@@ -340,15 +340,15 @@ pub fn check_at(cfg: Config, req: http.Request, submitted: Option[List[u8]], now
 /// for the header (origin, cookie, equality, signature), now. The middleware has already
 /// checked the header: call this inside `protect` only for routes that submit a field, and
 /// use `protect_form` (which leaves the header to the handler) for them.
-pub fn check_form_token(cfg: Config, req: http.Request, field: List[u8]) -> Result[bool, Reject] uses clock {
+fn check_form_token(cfg: Config, req: http.Request, field: List[u8]) -> Result[bool, Reject] uses clock {
     check_at(cfg, req, Some(field), time.unix_seconds())
 }
 
-fn forbidden() -> http.Response {
+private fn forbidden() -> http.Response {
     problem.forbidden("the CSRF check failed").response()
 }
 
-fn handle(cfg: Config, req: http.Request, h: http.Handler, form: bool, log: fn(String)) -> http.Response uses io, clock {
+private fn handle(cfg: Config, req: http.Request, h: http.Handler, form: bool, log: fn(String)) -> http.Response uses io, clock {
     let now = time.unix_seconds()
     let mut q = req.copy()
     q.ctx = http.without(q.ctx, http.lower(sys.lit("csrf_token")))
@@ -409,21 +409,21 @@ fn handle(cfg: Config, req: http.Request, h: http.Handler, form: bool, log: fn(S
     }
 }
 
-fn quiet(why: String) {}
+private fn quiet(why: String) {}
 
 /// Protects `h`: see the module doc. Rejected requests are not logged (use `protect_logged`).
-pub fn protect(cfg: Config, h: http.Handler) -> http.Handler uses io, clock {
+fn protect(cfg: Config, h: http.Handler) -> http.Handler uses io, clock {
     |req: http.Request| -> http.Response { handle(cfg, req, h, false, quiet) }
 }
 
 /// `protect`, telling `log` why each request was refused.
-pub fn protect_logged(cfg: Config, log: fn(String), h: http.Handler) -> http.Handler uses io, clock {
+fn protect_logged(cfg: Config, log: fn(String), h: http.Handler) -> http.Handler uses io, clock {
     |req: http.Request| -> http.Response { handle(cfg, req, h, false, log) }
 }
 
 /// `protect` for routes whose token travels in a form field: unsafe requests must pass the
 /// origin check and carry a valid cookie, and the handler must then call `check_form_token`
 /// with the field it read from the body (the middleware cannot: bodies are the handler's).
-pub fn protect_form(cfg: Config, h: http.Handler) -> http.Handler uses io, clock {
+fn protect_form(cfg: Config, h: http.Handler) -> http.Handler uses io, clock {
     |req: http.Request| -> http.Response { handle(cfg, req, h, true, quiet) }
 }

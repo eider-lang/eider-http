@@ -51,29 +51,29 @@ import http
 import http.hpack
 
 /// Error codes (RFC 9204 section 6).
-pub const QPACK_DECOMPRESSION_FAILED: u64 = 512
-pub const QPACK_ENCODER_STREAM_ERROR: u64 = 513
-pub const QPACK_DECODER_STREAM_ERROR: u64 = 514
+const QPACK_DECOMPRESSION_FAILED: u64 = 512
+const QPACK_ENCODER_STREAM_ERROR: u64 = 513
+const QPACK_DECODER_STREAM_ERROR: u64 = 514
 
 /// An error: the QPACK error code and a reason.
-pub type Error = { code: u64, why: String }
+type Error = { code: u64, why: String }
 
 // the two codes the primitives use: the input ended (wait for more, or a decompression failure), or it is malformed
-const INCOMPLETE: u64 = 0
-const MALFORMED: u64 = 1
+private const INCOMPLETE: u64 = 0
+private const MALFORMED: u64 = 1
 
-fn err(code: u64, why: str) -> Error { Error(code, String.from(why)) }
+private fn err(code: u64, why: str) -> Error { Error(code, String.from(why)) }
 
 /// The size of a table entry (RFC 9204 section 3.2.1): name + value + 32.
-pub fn entry_size(f: http.Header) -> usize { f.name.len() + f.value.len() + 32 }
+fn entry_size(f: http.Header) -> usize { f.name.len() + f.value.len() + 32 }
 
-const NEVER: u64 = 4611686018427387904
+private const NEVER: u64 = 4611686018427387904
 
 // ---- the static table (RFC 9204 appendix A) ----
 
-fn h(name: str, value: str) -> http.Header { http.Header(name.bytes(), value.bytes()) }
+private fn h(name: str, value: str) -> http.Header { http.Header(name.bytes(), value.bytes()) }
 
-fn static_table() -> List[http.Header] {
+private fn static_table() -> List[http.Header] {
     let mut t: List[http.Header] = List.new()
     t.push(h(":authority", ""))
     t.push(h(":path", "/"))
@@ -178,21 +178,21 @@ fn static_table() -> List[http.Header] {
 }
 
 /// The static table and HPACK's Huffman tables, derived once and shared by an encoder and a decoder.
-pub type Tables = { stat: List[http.Header], huff: hpack.Tables }
+type Tables = { stat: List[http.Header], huff: hpack.Tables }
 
 /// The tables (the static table is `stat`, index 0 to 98).
-pub fn tables() -> Tables { Tables(static_table(), hpack.tables()) }
+fn tables() -> Tables { Tables(static_table(), hpack.tables()) }
 
 // ---- integers and strings ----
 
 /// An integer or a string read at some position, and the position after it.
-type Pi = { value: u64, next: usize }
-type Ps = { data: List[u8], next: usize }
+private type Pi = { value: u64, next: usize }
+private type Ps = { data: List[u8], next: usize }
 
-fn put_int(inout out: List[u8], n: u64, flags: u8, v: u64) { out.extend(hpack.encode_int(n, flags, v)) }
+private fn put_int(inout out: List[u8], n: u64, flags: u8, v: u64) { out.extend(hpack.encode_int(n, flags, v)) }
 
 /// The integer with an `n`-bit prefix at `pos` (RFC 9204 section 4.1.1 = RFC 7541 section 5.1), at most 2^62.
-fn get_int(b: List[u8], pos: usize, n: u64) -> Result[Pi, Error] {
+private fn get_int(b: List[u8], pos: usize, n: u64) -> Result[Pi, Error] {
     if pos >= b.len() { return Err(err(INCOMPLETE, "qpack: truncated integer")) }
     let maxp: u64 = ((1 as u64) << n) - 1
     let mut v: u64 = (b[pos] as u64) & maxp
@@ -215,7 +215,7 @@ fn get_int(b: List[u8], pos: usize, n: u64) -> Result[Pi, Error] {
 /// Writes `s` as a string literal whose length has an `n`-bit prefix (the Huffman flag is the bit above
 /// it), Huffman coded when that is shorter and `huffman` allows it; the bits of `flags` above the flag go
 /// in the first byte.
-fn put_str(t: Tables, inout out: List[u8], n: u64, flags: u8, s: List[u8], huffman: bool) {
+private fn put_str(t: Tables, inout out: List[u8], n: u64, flags: u8, s: List[u8], huffman: bool) {
     if huffman {
         let hs = hpack.huffman_encode(t.huff, s)
         if hs.len() < s.len() {
@@ -229,7 +229,7 @@ fn put_str(t: Tables, inout out: List[u8], n: u64, flags: u8, s: List[u8], huffm
 }
 
 /// The string literal at `pos` with an `n`-bit length prefix, decoded to at most `max` bytes.
-fn get_str(t: Tables, b: List[u8], pos: usize, n: u64, max: usize) -> Result[Ps, Error] {
+private fn get_str(t: Tables, b: List[u8], pos: usize, n: u64, max: usize) -> Result[Ps, Error] {
     if pos >= b.len() { return Err(err(INCOMPLETE, "qpack: truncated string")) }
     let huff = ((b[pos] >> (n as u8)) & 1) != 0
     let l = get_int(b, pos, n)?
@@ -249,7 +249,7 @@ fn get_str(t: Tables, b: List[u8], pos: usize, n: u64, max: usize) -> Result[Ps,
 }
 
 /// An error from the encoder stream: a parse failure other than "not complete yet" is QPACK_ENCODER_STREAM_ERROR.
-fn on_encoder_stream[T](r: Result[T, Error]) -> Result[T, Error] {
+private fn on_encoder_stream[T](r: Result[T, Error]) -> Result[T, Error] {
     match r {
         Ok(v) => Ok(v)
         Err(e) => {
@@ -261,7 +261,7 @@ fn on_encoder_stream[T](r: Result[T, Error]) -> Result[T, Error] {
 
 /// An error from a field section or the decoder stream: both an incomplete and a malformed one are
 /// the given code.
-fn failed_with[T](r: Result[T, Error], code: u64) -> Result[T, Error] {
+private fn failed_with[T](r: Result[T, Error], code: u64) -> Result[T, Error] {
     match r {
         Ok(v) => Ok(v)
         Err(e) => Err(Error(code, e.why))
@@ -271,16 +271,16 @@ fn failed_with[T](r: Result[T, Error], code: u64) -> Result[T, Error] {
 // ---- the decoder ----
 
 /// A decoded field section for a request stream.
-pub type Section = { stream: u64, fields: List[http.Header], too_large: bool }
+type Section = { stream: u64, fields: List[http.Header], too_large: bool }
 
 /// What `decode_section` gives: the fields, or "this stream is blocked on entries that have not arrived".
-pub type Outcome = | Ready(s: Section) | Blocked
+type Outcome = | Ready(s: Section) | Blocked
 
 // a section waiting for table entries: its stream, the Required Insert Count, the Base, and the bytes
-type Held = { stream: u64, ric: u64, base: u64, at: usize, data: List[u8] }
+private type Held = { stream: u64, ric: u64, base: u64, at: usize, data: List[u8] }
 
 /// QPACK decoder state for one connection.
-pub type Decoder = {
+type Decoder = {
     t: Tables,
     dyn: List[http.Header],
     /// entries evicted so far: the absolute index of `dyn[0]`
@@ -305,11 +305,11 @@ pub type Decoder = {
 
 /// A decoder whose table the peer may grow to `max_capacity` bytes and that supports `max_blocked`
 /// blocked streams (what we advertised in SETTINGS), and decodes field sections of at most `max_list` bytes.
-pub fn decoder(max_capacity: usize, max_blocked: usize, max_list: usize) -> Decoder {
+fn decoder(max_capacity: usize, max_blocked: usize, max_list: usize) -> Decoder {
     Decoder(tables(), List.new(), 0, 0, 0, max_capacity, max_blocked, max_list, 8192, List.new(), 0, List.new(), 0, List.new())
 }
 
-fn evict_front(inout dyn: List[http.Header], inout dropped: u64, inout size: usize, room: usize) {
+private fn evict_front(inout dyn: List[http.Header], inout dropped: u64, inout size: usize, room: usize) {
     // evicts the oldest entries until size <= room
     let mut n: usize = 0
     while size > room && n < dyn.len() {
@@ -598,17 +598,17 @@ impl Decoder {
 // ---- the encoder ----
 
 /// An encoded field section and the instructions for the encoder stream that must reach the peer for it to decode.
-pub type Encoded = { section: List[u8], instructions: List[u8] }
+type Encoded = { section: List[u8], instructions: List[u8] }
 
 // a section the decoder has not acknowledged: its stream, Required Insert Count and the oldest entry it names
-type Pending = { stream: u64, ric: u64, min_ref: u64 }
+private type Pending = { stream: u64, ric: u64, min_ref: u64 }
 
 // one field line chosen: kind 0 static index, 1 dynamic index, 2 literal with static name, 3 literal with
 // dynamic name, 4 literal with literal name; `idx` is the static index or the absolute index
-type Line = { kind: u8, idx: u64, never: bool, name: List[u8], value: List[u8] }
+private type Line = { kind: u8, idx: u64, never: bool, name: List[u8], value: List[u8] }
 
 /// QPACK encoder state for one connection.
-pub type Encoder = {
+type Encoder = {
     t: Tables,
     dyn: List[http.Header],
     dropped: u64,
@@ -631,11 +631,11 @@ pub type Encoder = {
 /// An encoder for a peer that allows a table of `max_capacity` bytes and `max_blocked` blocked streams
 /// (its SETTINGS; 0 and 0 until they are known: only the static table is used). The table's capacity is 0
 /// until `set_capacity`.
-pub fn encoder(max_capacity: usize, max_blocked: usize) -> Encoder {
+fn encoder(max_capacity: usize, max_blocked: usize) -> Encoder {
     Encoder(tables(), List.new(), 0, 0, 0, max_capacity, max_blocked, 0, List.new(), List.new(), true, List.new())
 }
 
-fn never_indexed(e: Encoder, name: List[u8]) -> bool {
+private fn never_indexed(e: Encoder, name: List[u8]) -> bool {
     if http.eq_s(name, "authorization") || http.eq_s(name, "proxy-authorization") { return true }
     if http.eq_s(name, "cookie") || http.eq_s(name, "set-cookie") { return true }
     for s in e.sensitive {

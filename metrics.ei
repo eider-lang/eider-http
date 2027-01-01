@@ -23,25 +23,25 @@ import std.sync
 import std.time
 import http
 
-type Key = { method: List[u8], route: List[u8], code: i32 }
+private type Key = { method: List[u8], route: List[u8], code: i32 }
 
-type Hist = { buckets: List[i64], sum_ns: i64, count: i64 }
+private type Hist = { buckets: List[i64], sum_ns: i64, count: i64 }
 
-type St = { counts: Map[Key, i64], hists: Map[List[u8], Hist], in_flight: i64 }
+private type St = { counts: Map[Key, i64], hists: Map[List[u8], Hist], in_flight: i64 }
 
 /// Counters shared by copies (see the module comment). `bounds_us`: the histogram's upper
 /// bounds in microseconds, ascending.
-pub type Metrics = { st: sync.Lock[St], bounds_us: List[i64], per_route: bool, sources: sync.Lock[List[fn() -> List[u8]]] }
+type Metrics = { st: sync.Lock[St], bounds_us: List[i64], per_route: bool, sources: sync.Lock[List[fn() -> List[u8]]] }
 
 /// Prometheus's default buckets: 5 ms to 10 s.
-pub fn new() -> Metrics {
+fn new() -> Metrics {
     let mut b: List[i64] = List.new()
     for x in [5000, 10000, 25000, 50000, 100000, 250000, 500000, 1000000, 2500000, 5000000, 10000000] { b.push(x as i64) }
     with_buckets(b)
 }
 
 /// A histogram with these upper bounds (microseconds, ascending; `+Inf` is added).
-pub fn with_buckets(bounds_us: List[i64]) -> Metrics {
+fn with_buckets(bounds_us: List[i64]) -> Metrics {
     Metrics(sync.lock(St(Map.new(), Map.new(), 0)), bounds_us, false, sync.lock(List.new()))
 }
 
@@ -49,10 +49,10 @@ pub fn with_buckets(bounds_us: List[i64]) -> Metrics {
 /// histogram per route): the label is the route pattern the router matched (`/todos/:id`), the
 /// operation id when an OpenAPI service set one, and `unmatched` for requests no route took
 /// (404, 405), so a client can't make new series. Copies share the numbers.
-pub fn by_route(m: Metrics) -> Metrics { Metrics(m.st, m.bounds_us, true, m.sources) }
+fn by_route(m: Metrics) -> Metrics { Metrics(m.st, m.bounds_us, true, m.sources) }
 
 /// The method as a label value (see the module comment).
-pub fn method_label(m: List[u8]) -> List[u8] {
+fn method_label(m: List[u8]) -> List[u8] {
     for k in ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"] {
         if bytes.eq(m, sys.lit(k)) { return m }
     }
@@ -60,7 +60,7 @@ pub fn method_label(m: List[u8]) -> List[u8] {
 }
 
 /// Microseconds as seconds in decimal ("0.005", "2.5", "10").
-pub fn seconds_text(us: i64) -> List[u8] {
+fn seconds_text(us: i64) -> List[u8] {
     let mut out = bytes.from_i64(us / 1000000)
     let mut frac = us % 1000000
     if frac == 0 { return out }
@@ -79,7 +79,7 @@ pub fn seconds_text(us: i64) -> List[u8] {
 }
 
 /// Nanoseconds as seconds with nine decimals trimmed ("0.000123").
-fn ns_seconds(ns: i64) -> List[u8] {
+private fn ns_seconds(ns: i64) -> List[u8] {
     let mut out = bytes.from_i64(ns / 1000000000)
     let mut frac = ns % 1000000000
     if frac == 0 { return out }
@@ -98,7 +98,7 @@ fn ns_seconds(ns: i64) -> List[u8] {
 }
 
 /// A label value: `\\`, `"` and newline escaped, as the exposition format asks.
-fn escape(v: List[u8]) -> List[u8] {
+private fn escape(v: List[u8]) -> List[u8] {
     let mut o: List[u8] = List.new()
     for c in v {
         if c == 92 || c == 34 {
@@ -114,18 +114,18 @@ fn escape(v: List[u8]) -> List[u8] {
     o
 }
 
-fn line(inout out: List[u8], s: str) {
+private fn line(inout out: List[u8], s: str) {
     bytes.append(inout out, sys.lit(s))
     out.push(10)
 }
 
 /// A counter in the exposition format: its HELP and TYPE lines and one sample (for `add_source`).
-pub fn counter_text(name: str, help: str, value: i64) -> List[u8] { series_text(name, help, "counter", value) }
+fn counter_text(name: str, help: str, value: i64) -> List[u8] { series_text(name, help, "counter", value) }
 
 /// A gauge in the exposition format (for `add_source`).
-pub fn gauge_text(name: str, help: str, value: i64) -> List[u8] { series_text(name, help, "gauge", value) }
+fn gauge_text(name: str, help: str, value: i64) -> List[u8] { series_text(name, help, "gauge", value) }
 
-fn series_text(name: str, help: str, kind: str, value: i64) -> List[u8] {
+private fn series_text(name: str, help: str, kind: str, value: i64) -> List[u8] {
     let mut out: List[u8] = List.new()
     bytes.append(inout out, sys.lit("# HELP "))
     bytes.append(inout out, sys.lit(name))

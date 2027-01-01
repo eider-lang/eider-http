@@ -61,13 +61,13 @@ import http.problem
 /// What a limiter does with a request over the cap: `max_queue` requests may wait (0: none,
 /// shed at once), each at most `max_wait`; `retry_after` is the seconds in the 503's
 /// `Retry-After`.
-pub type Policy = { max_queue: usize, max_wait: time.Duration, retry_after: i64 }
+type Policy = { max_queue: usize, max_wait: time.Duration, retry_after: i64 }
 
 /// No queue: a request over the cap is shed at once.
-pub fn shed() -> Policy { Policy(0, time.zero(), 1) }
+fn shed() -> Policy { Policy(0, time.zero(), 1) }
 
 /// At most `len` requests wait, each at most `wait` (and no longer than the request's deadline).
-pub fn queue(len: usize, wait: time.Duration) -> Policy { Policy(len, wait, 1) }
+fn queue(len: usize, wait: time.Duration) -> Policy { Policy(len, wait, 1) }
 
 impl Policy {
     /// The same policy with `Retry-After: secs` on the 503 (at least 1).
@@ -79,11 +79,11 @@ impl Policy {
 /// The adaptive cap (see the module comment): between `min` and `max` (at least 1), starting at
 /// `initial`; a handler slower than `target` counts as overload; `max_queue_age` (zero: off)
 /// is the age of the head of the queue above which newcomers are shed instead of queued.
-pub type Adaptive = { min: i64, max: i64, initial: i64, target: time.Duration, max_queue_age: time.Duration }
+type Adaptive = { min: i64, max: i64, initial: i64, target: time.Duration, max_queue_age: time.Duration }
 
 /// An adaptive cap between `min` and `max` starting at `max`, for handlers that should answer
 /// within `target`; the queue age limit is `target` times 10.
-pub fn adaptive(min: i64, max: i64, target: time.Duration) -> Adaptive {
+fn adaptive(min: i64, max: i64, target: time.Duration) -> Adaptive {
     let lo: i64 = if min < 1 { 1 as i64 } else { min }
     let hi: i64 = if max < lo { lo } else { max }
     Adaptive(lo, hi, hi, target, target.times(10))
@@ -91,11 +91,11 @@ pub fn adaptive(min: i64, max: i64, target: time.Duration) -> Adaptive {
 
 // ---- the limiter
 
-type Waiter = { id: i64, p: sync.Parker, at_ns: i64 }
+private type Waiter = { id: i64, p: sync.Parker, at_ns: i64 }
 
-type Slot = { running: i64, q: List[Waiter] }
+private type Slot = { running: i64, q: List[Waiter] }
 
-type State = {
+private type State = {
     slots: Map[List[u8], Slot],
     next_id: i64,
     granted: List[i64],
@@ -112,7 +112,7 @@ type State = {
     decreased: bool,
 }
 
-type Cfg = {
+private type Cfg = {
     n: i64,
     policy: Policy,
     adaptive: bool,
@@ -124,7 +124,7 @@ type Cfg = {
 }
 
 /// A concurrency limiter shared by its copies (one Lock).
-pub type Limiter = {
+type Limiter = {
     cfg: Cfg,
     st: sync.Lock[State],
     key: fn(http.Request) -> List[u8],
@@ -136,24 +136,24 @@ pub type Limiter = {
 /// queue too old, or `expired`), `expired` the part of `shed` that waited and ran out of
 /// time, `running` and `waiting` now, `high_water` the most that ever ran at once, `limit` the
 /// cap now (it moves only for an adaptive limiter).
-pub type Counts = { admitted: i64, queued: i64, shed: i64, expired: i64, running: i64, waiting: i64, high_water: i64, limit: i64 }
+type Counts = { admitted: i64, queued: i64, shed: i64, expired: i64, running: i64, waiting: i64, high_water: i64, limit: i64 }
 
-fn fresh(limit: i64) -> State {
+private fn fresh(limit: i64) -> State {
     State(Map.new(), 0, List.new(), 0, 0, 0, 0, 0, 0, 0, limit, 0, 0, false)
 }
 
-fn global_key(q: http.Request) -> List[u8] { List.new() }
+private fn global_key(q: http.Request) -> List[u8] { List.new() }
 
-fn never_skip(q: http.Request) -> bool { false }
+private fn never_skip(q: http.Request) -> bool { false }
 
 /// A limiter of at most `n` (at least 1) requests at a time, with `policy` for the rest.
-pub fn limiter(n: i64, policy: Policy) -> Limiter {
+fn limiter(n: i64, policy: Policy) -> Limiter {
     let c: i64 = if n < 1 { 1 as i64 } else { n }
     Limiter(Cfg(c, policy, false, c, c, 0, 0, List.new()), sync.lock(fresh(c)), global_key, never_skip)
 }
 
 /// A limiter with an adaptive cap (see the module comment).
-pub fn shedder(a: Adaptive, policy: Policy) -> Limiter {
+fn shedder(a: Adaptive, policy: Policy) -> Limiter {
     let lo: i64 = if a.min < 1 { 1 as i64 } else { a.min }
     let hi: i64 = if a.max < lo { lo } else { a.max }
     let mut ini = a.initial
@@ -163,23 +163,23 @@ pub fn shedder(a: Adaptive, policy: Policy) -> Limiter {
 }
 
 /// `middleware(limiter(n, policy), h)`.
-pub fn concurrency(n: i64, policy: Policy, h: http.Handler) -> http.Handler uses io, clock {
+fn concurrency(n: i64, policy: Policy, h: http.Handler) -> http.Handler uses io, clock {
     middleware(limiter(n, policy), h)
 }
 
 /// `middleware(shedder(a, policy), h)`.
-pub fn load_shed(a: Adaptive, policy: Policy, h: http.Handler) -> http.Handler uses io, clock {
+fn load_shed(a: Adaptive, policy: Policy, h: http.Handler) -> http.Handler uses io, clock {
     middleware(shedder(a, policy), h)
 }
 
-fn slot_of(inout s: State, key: List[u8]) -> Slot {
+private fn slot_of(inout s: State, key: List[u8]) -> Slot {
     match s.slots.get(key) {
         Some(x) => x
         None => Slot(0, List.new())
     }
 }
 
-fn put(inout s: State, key: List[u8], sl: Slot) {
+private fn put(inout s: State, key: List[u8], sl: Slot) {
     if sl.running <= 0 && sl.q.len() == 0 {
         let gone = s.slots.remove(key)
     } else {
@@ -187,7 +187,7 @@ fn put(inout s: State, key: List[u8], sl: Slot) {
     }
 }
 
-fn adapt(inout s: State, c: Cfg, lat_ns: i64, ok: bool, now_ns: i64) {
+private fn adapt(inout s: State, c: Cfg, lat_ns: i64, ok: bool, now_ns: i64) {
     if !c.adaptive || lat_ns < 0 { return }
     if ok && lat_ns <= c.target_ns {
         s.good += 1
@@ -208,7 +208,7 @@ fn adapt(inout s: State, c: Cfg, lat_ns: i64, ok: bool, now_ns: i64) {
     }
 }
 
-fn cut(key: List[u8]) -> List[u8] { if key.len() > 128 { bytes.slice(key, 0, 128) } else { key } }
+private fn cut(key: List[u8]) -> List[u8] { if key.len() > 128 { bytes.slice(key, 0, 128) } else { key } }
 
 impl Limiter {
     /// The same limiter with one cap per key `f(request)` (a tenant, an API key, a route): `n`
@@ -405,7 +405,7 @@ impl Limiter {
     }
 }
 
-fn metric_name(n: str) -> List[u8] {
+private fn metric_name(n: str) -> List[u8] {
     let mut o: List[u8] = List.new()
     for c in sys.lit(n) {
         if (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 95 {
@@ -419,13 +419,13 @@ fn metric_name(n: str) -> List[u8] {
     o
 }
 
-fn prefix(pre: str, name: List[u8]) -> List[u8] {
+private fn prefix(pre: str, name: List[u8]) -> List[u8] {
     let mut p = sys.lit(pre)
     bytes.append(inout p, name)
     p
 }
 
-fn series(pre: List[u8], suffix: str, help: str, kind: str, v: i64) -> List[u8] {
+private fn series(pre: List[u8], suffix: str, help: str, kind: str, v: i64) -> List[u8] {
     let mut name = pre.copy()
     bytes.append(inout name, sys.lit(suffix))
     let mut out: List[u8] = List.new()
@@ -448,7 +448,7 @@ fn series(pre: List[u8], suffix: str, help: str, kind: str, v: i64) -> List[u8] 
 
 /// The limiter as a layer (see the module comment): requests `skip` is true for go straight to
 /// `h`; the others take a slot (per key) before `h` and give it back after.
-pub fn middleware(lim: Limiter, h: http.Handler) -> http.Handler uses io, clock {
+fn middleware(lim: Limiter, h: http.Handler) -> http.Handler uses io, clock {
     |req: http.Request| -> http.Response {
         if lim.skip(req) { return h(req) }
         let key = cut(lim.key(req))
@@ -473,16 +473,16 @@ pub fn middleware(lim: Limiter, h: http.Handler) -> http.Handler uses io, clock 
 
 // ---- timeouts
 
-type TState = { started: i64, timed_out: i64, rejected: i64, trapped: i64 }
+private type TState = { started: i64, timed_out: i64, rejected: i64, trapped: i64 }
 
 /// Counters of the handler timeouts made from it (shared by copies).
-pub type Timeouts = { st: sync.Lock[TState] }
+type Timeouts = { st: sync.Lock[TState] }
 
 /// New counters for `Timeouts.wrap`.
-pub fn timeouts() -> Timeouts { Timeouts(sync.lock(TState(0, 0, 0, 0))) }
+fn timeouts() -> Timeouts { Timeouts(sync.lock(TState(0, 0, 0, 0))) }
 
 /// `timeouts().wrap(d, pool, h)`.
-pub fn timeout(d: time.Duration, pool: task.Pool, h: http.Handler) -> http.Handler uses io, clock {
+fn timeout(d: time.Duration, pool: task.Pool, h: http.Handler) -> http.Handler uses io, clock {
     timeouts().wrap(d, pool, h)
 }
 
@@ -563,7 +563,7 @@ impl Timeouts {
 
 // ---- client retry
 
-type RCfg = {
+private type RCfg = {
     max_attempts: i64,
     base_ns: i64,
     max_backoff_ns: i64,
@@ -575,10 +575,10 @@ type RCfg = {
     max_retry_after_ns: i64,
 }
 
-type RStats = { requests: i64, retries: i64, exhausted: i64, gave_up: i64 }
+private type RStats = { requests: i64, retries: i64, exhausted: i64, gave_up: i64 }
 
 /// The client retry helper (see the module comment), shared by copies.
-pub type Retry = {
+type Retry = {
     cfg: RCfg,
     budget: sync.Lock[i64],
     stats: sync.Lock[RStats],
@@ -586,10 +586,10 @@ pub type Retry = {
     jitter: fn(i64) -> i64,
 }
 
-fn real_sleep(ns: i64) uses clock { time.sleep_ns(ns) }
+private fn real_sleep(ns: i64) uses clock { time.sleep_ns(ns) }
 
 /// Jitter of the default: equal jitter, a number in [bound/2, bound).
-fn real_jitter(bound: i64) -> i64 uses io {
+private fn real_jitter(bound: i64) -> i64 uses io {
     if bound < 2 { return bound }
     let half = bound / 2
     match random.below((bound - half) as u64) {
@@ -604,7 +604,7 @@ fn real_jitter(bound: i64) -> i64 uses io {
 /// `Idempotency-Key` header), `Retry-After` in seconds honoured up to 30 s (a server that asks for
 /// longer is not retried), a budget of 10 retries saved up and 20% of the requests earned,
 /// cap 100.
-pub fn retry() -> Retry uses io, clock {
+fn retry() -> Retry uses io, clock {
     let mut sts: List[i32] = List.new()
     for c in [429, 502, 503, 504] { sts.push(c as i32) }
     Retry(

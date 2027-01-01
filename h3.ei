@@ -56,11 +56,11 @@ import http
 import http.h3frame
 import http.qpack
 
-pub const CLIENT: u8 = 0
-pub const SERVER: u8 = 1
+const CLIENT: u8 = 0
+const SERVER: u8 = 1
 
 /// What a connection is set up with.
-pub type Config = {
+type Config = {
     /// MAX_FIELD_SECTION_SIZE we advertise and enforce: a field section is the sum of name + value + 32 per field
     max_field_section: u64,
     /// QPACK_MAX_TABLE_CAPACITY we advertise (the table the peer's encoder may build in our decoder), and the
@@ -76,17 +76,17 @@ pub type Config = {
 }
 
 /// The defaults: 64 KiB field sections, a 4 KiB QPACK table, 16 blocked streams, frames of at most 64 KiB, grease on.
-pub fn config() -> Config { Config(65536, 4096, 16, 65536, true) }
+fn config() -> Config { Config(65536, 4096, 16, 65536, true) }
 
 /// What the transport must do, in order.
-pub type Action =
+type Action =
     | Write(stream: u64, data: List[u8], fin: bool)
     | ResetStream(stream: u64, code: u64)
     | StopSending(stream: u64, code: u64)
     | CloseConn(code: u64, why: String)
 
 /// What the peer did.
-pub type Event =
+type Event =
     | PeerSettings(settings: List[h3frame.Setting])
     | Informational(stream: u64, fields: List[http.Header])
     | Headers(stream: u64, fields: List[http.Header])
@@ -99,11 +99,11 @@ pub type Event =
     | Closed(code: u64, why: String)
 
 // a peer's unidirectional stream: its type (-1 until the type varint is complete) and the bytes of that varint so far
-type Uni = { id: u64, kind: i64, head: List[u8], fdec: h3frame.Decoder }
+private type Uni = { id: u64, kind: i64, head: List[u8], fdec: h3frame.Decoder }
 
 // a request stream. `recv`: 0 awaiting the head, 1 head received, 2 trailers received, 3 done (finished, reset or refused).
 // `sent`: 0 nothing, 1 head sent, 2 final head sent, 3 finished.
-type Req = {
+private type Req = {
     id: u64,
     fdec: h3frame.Decoder,
     recv: u8,
@@ -117,7 +117,7 @@ type Req = {
 }
 
 /// The HTTP/3 state of one connection.
-pub type Conn = {
+type Conn = {
     role: u8,
     cfg: Config,
     closed: bool,
@@ -140,15 +140,15 @@ pub type Conn = {
     max_push_id: i64,
 }
 
-const NO_LIMIT: u64 = 4611686018427387903
+private const NO_LIMIT: u64 = 4611686018427387903
 
 /// A client connection (its first `poll()` has the stream types and SETTINGS).
-pub fn client(cfg: Config) -> Conn { start(CLIENT, cfg) }
+fn client(cfg: Config) -> Conn { start(CLIENT, cfg) }
 
 /// A server connection.
-pub fn server(cfg: Config) -> Conn { start(SERVER, cfg) }
+fn server(cfg: Config) -> Conn { start(SERVER, cfg) }
 
-fn start(role: u8, cfg: Config) -> Conn {
+private fn start(role: u8, cfg: Config) -> Conn {
     let mut c = Conn(role, cfg.copy(), false, List.new(), List.new(), qpack.encoder(0, 0), qpack.decoder(cfg.qpack_capacity as usize, cfg.qpack_blocked as usize, cfg.max_field_section as usize), List.new(), List.new(), false, NO_LIMIT, -1, -1, -1, 0, -1, -1, -1, -1)
     let mut s: List[h3frame.Setting] = List.new()
     s.push(h3frame.Setting(h3frame.SETTING_QPACK_MAX_TABLE_CAPACITY, cfg.qpack_capacity))
@@ -167,18 +167,18 @@ fn start(role: u8, cfg: Config) -> Conn {
 
 // ---- message rules (RFC 9114 sections 4.1 to 4.3) ----
 
-fn conn_specific(n: List[u8]) -> bool {
+private fn conn_specific(n: List[u8]) -> bool {
     http.eq_s(n, "connection") || http.eq_s(n, "keep-alive") || http.eq_s(n, "proxy-connection") || http.eq_s(n, "transfer-encoding") || http.eq_s(n, "upgrade")
 }
 
-fn pseudo_ok(n: List[u8], kind: i32) -> bool {
+private fn pseudo_ok(n: List[u8], kind: i32) -> bool {
     if kind == 0 { return http.eq_s(n, ":method") || http.eq_s(n, ":scheme") || http.eq_s(n, ":path") || http.eq_s(n, ":authority") || http.eq_s(n, ":protocol") }
     if kind == 1 { return http.eq_s(n, ":status") }
     false
 }
 
 /// A field list as HTTP/3 allows it: `kind` 0 a request, 1 a response, 2 trailers (see the module comment).
-fn check_fields(hs: List[http.Header], kind: i32) -> Result[(), String] {
+private fn check_fields(hs: List[http.Header], kind: i32) -> Result[(), String] {
     let mut regular = false
     let mut seen: List[List[u8]] = List.new()
     for f in hs {
@@ -234,7 +234,7 @@ fn check_fields(hs: List[http.Header], kind: i32) -> Result[(), String] {
 }
 
 /// The content-length of a message (-1: none); an error when it is not a number or the copies differ.
-fn content_length(hs: List[http.Header]) -> Result[i64, String] {
+private fn content_length(hs: List[http.Header]) -> Result[i64, String] {
     let mut out: i64 = -1
     for f in hs {
         if http.eq_s(f.name, "content-length") {
@@ -251,20 +251,20 @@ fn content_length(hs: List[http.Header]) -> Result[i64, String] {
     Ok(out)
 }
 
-fn status_of(hs: List[http.Header]) -> i32 {
+private fn status_of(hs: List[http.Header]) -> i32 {
     match http.find_s(hs, ":status") {
         Some(v) => ((v[0] - 48) as i32) * 100 + ((v[1] - 48) as i32) * 10 + ((v[2] - 48) as i32)
         None => 0
     }
 }
 
-fn section_size(hs: List[http.Header]) -> u64 {
+private fn section_size(hs: List[http.Header]) -> u64 {
     let mut n: u64 = 0
     for f in hs { n += (f.name.len() + f.value.len() + 32) as u64 }
     n
 }
 
-fn is_head(hs: List[http.Header]) -> bool {
+private fn is_head(hs: List[http.Header]) -> bool {
     match http.find_s(hs, ":method") {
         Some(m) => http.eq_s(m, "HEAD")
         None => false
@@ -865,7 +865,7 @@ impl Conn {
 /// `recv` on the other side (a fin is reported with the last bytes written to it), `ResetStream` a `recv_reset`,
 /// `StopSending` a `recv_stop_sending`, `CloseConn` stops that direction. For tests and for running two
 /// connections in one process.
-pub fn pump(inout a: Conn, inout b: Conn) {
+fn pump(inout a: Conn, inout b: Conn) {
     let mut rounds: usize = 0
     while rounds < 10000 {
         rounds += 1
@@ -877,7 +877,7 @@ pub fn pump(inout a: Conn, inout b: Conn) {
     }
 }
 
-fn deliver(x: Action, inout to: Conn) {
+private fn deliver(x: Action, inout to: Conn) {
     match x {
         Write(stream, data, fin) => { to.recv(stream, data, fin) }
         ResetStream(stream, code) => { to.recv_reset(stream, code) }

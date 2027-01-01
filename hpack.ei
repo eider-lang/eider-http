@@ -36,7 +36,7 @@ import std.bytes
 import http
 
 /// Code lengths of the HPACK Huffman code, by symbol (0..255, then EOS = 256).
-fn huff_lens() -> List[u8] {
+private fn huff_lens() -> List[u8] {
     let a: [u8; 257] = [
     13, 23, 28, 28, 28, 28, 28, 28, 28, 24, 30, 28, 28, 30, 28, 28, 28, 28, 28, 28, 28, 28, 30, 28, 28, 28, 28, 28, 28, 28, 28, 28,
     6, 10, 10, 12, 13, 6, 8, 11, 10, 10, 8, 11, 8, 6, 6, 6, 5, 5, 5, 6, 6, 6, 6, 6, 6, 6, 7, 8, 15, 6, 12, 10,
@@ -54,12 +54,12 @@ fn huff_lens() -> List[u8] {
 }
 
 /// The default and the smallest-useful dynamic table size (SETTINGS_HEADER_TABLE_SIZE's default).
-pub const DEFAULT_TABLE: usize = 4096
+const DEFAULT_TABLE: usize = 4096
 
 /// The tables HPACK derives once: the static table (RFC 7541 Appendix A) and the Huffman code
 /// (codes per symbol for encoding; per length, the first code, the count and the offset into the
 /// symbols sorted by (length, value) for decoding).
-pub type Tables = {
+type Tables = {
     stat: List[http.Header],
     lens: List[u8],
     codes: List[u32],
@@ -69,9 +69,9 @@ pub type Tables = {
     syms: List[u16],
 }
 
-fn h(name: str, value: str) -> http.Header { http.Header(name.bytes(), value.bytes()) }
+private fn h(name: str, value: str) -> http.Header { http.Header(name.bytes(), value.bytes()) }
 
-fn static_table() -> List[http.Header] {
+private fn static_table() -> List[http.Header] {
     let mut t: List[http.Header] = List.new()
     t.push(h(":authority", ""))
     t.push(h(":method", "GET"))
@@ -138,7 +138,7 @@ fn static_table() -> List[http.Header] {
 }
 
 /// The static table and the Huffman code, built from the code lengths.
-pub fn tables() -> Tables {
+fn tables() -> Tables {
     let lens = huff_lens()
     let mut codes: List[u32] = List.filled(0, 257)
     let mut first: List[u32] = List.filled(0, 32)
@@ -165,7 +165,7 @@ pub fn tables() -> Tables {
 // ---- integers (RFC 7541 section 5.1) ----
 
 /// Writes `v` with an `n`-bit prefix; the bits of `flags` above the prefix go in the first byte.
-fn put_int(inout out: List[u8], n: u64, flags: u8, v: u64) {
+private fn put_int(inout out: List[u8], n: u64, flags: u8, v: u64) {
     let maxp: u64 = ((1 as u64) << n) - 1
     if v < maxp {
         out.push(flags | (v as u8))
@@ -182,7 +182,7 @@ fn put_int(inout out: List[u8], n: u64, flags: u8, v: u64) {
 
 /// An integer with an `n`-bit prefix at `pos` (the first byte's flag bits are ignored here): the
 /// value and the position after it. At most 2^32 and 5 continuation bytes.
-fn get_int(b: List[u8], pos: usize, n: u64) -> Result[(u64, usize), String] {
+private fn get_int(b: List[u8], pos: usize, n: u64) -> Result[(u64, usize), String] {
     if pos >= b.len() { return Err(String.from("hpack: truncated integer")) }
     let maxp: u64 = ((1 as u64) << n) - 1
     let mut v: u64 = (b[pos] as u64) & maxp
@@ -205,13 +205,13 @@ fn get_int(b: List[u8], pos: usize, n: u64) -> Result[(u64, usize), String] {
 // ---- Huffman (RFC 7541 section 5.2) ----
 
 /// The length of `s` Huffman coded, in bytes.
-fn huff_len(t: Tables, s: List[u8]) -> usize {
+private fn huff_len(t: Tables, s: List[u8]) -> usize {
     let mut bits: usize = 0
     for c in s { bits += t.lens[c as usize] as usize }
     (bits + 7) / 8
 }
 
-fn huff_put(t: Tables, inout out: List[u8], s: List[u8]) {
+private fn huff_put(t: Tables, inout out: List[u8], s: List[u8]) {
     let mut acc: u64 = 0
     let mut nb: u64 = 0
     for c in s {
@@ -233,7 +233,7 @@ fn huff_put(t: Tables, inout out: List[u8], s: List[u8]) {
 
 /// `s` (the Huffman coded bytes) decoded; at most `max` bytes out. The padding must be fewer than
 /// 8 bits, all ones; the EOS symbol must not appear.
-fn huff_get(t: Tables, s: List[u8], max: usize) -> Result[List[u8], String] {
+private fn huff_get(t: Tables, s: List[u8], max: usize) -> Result[List[u8], String] {
     let mut out: List[u8] = List.new()
     let mut code: u32 = 0
     let mut len: usize = 0
@@ -264,28 +264,28 @@ fn huff_get(t: Tables, s: List[u8], max: usize) -> Result[List[u8], String] {
 }
 
 /// `v` as an integer with an `n`-bit prefix (1 to 8), the first byte's other bits `flags` (RFC 7541 section 5.1).
-pub fn encode_int(n: u64, flags: u8, v: u64) -> List[u8] {
+fn encode_int(n: u64, flags: u8, v: u64) -> List[u8] {
     let mut out: List[u8] = List.new()
     put_int(inout out, n, flags, v)
     out
 }
 
 /// An integer with an `n`-bit prefix at the start of `b`: the value and the bytes it took.
-pub fn decode_int(b: List[u8], n: u64) -> Result[(u64, usize), String] { get_int(b, 0, n) }
+fn decode_int(b: List[u8], n: u64) -> Result[(u64, usize), String] { get_int(b, 0, n) }
 
 /// `s` Huffman coded (RFC 7541 Appendix B).
-pub fn huffman_encode(t: Tables, s: List[u8]) -> List[u8] {
+fn huffman_encode(t: Tables, s: List[u8]) -> List[u8] {
     let mut out: List[u8] = List.new()
     huff_put(t, inout out, s)
     out
 }
 
 /// A Huffman coded string decoded, to at most `max` bytes.
-pub fn huffman_decode(t: Tables, s: List[u8], max: usize) -> Result[List[u8], String] { huff_get(t, s, max) }
+fn huffman_decode(t: Tables, s: List[u8], max: usize) -> Result[List[u8], String] { huff_get(t, s, max) }
 
 // ---- strings (RFC 7541 section 5.2) ----
 
-fn put_string(t: Tables, inout out: List[u8], s: List[u8]) {
+private fn put_string(t: Tables, inout out: List[u8], s: List[u8]) {
     let hl = huff_len(t, s)
     if hl < s.len() {
         put_int(inout out, 7, 128, hl as u64)
@@ -296,7 +296,7 @@ fn put_string(t: Tables, inout out: List[u8], s: List[u8]) {
     }
 }
 
-fn get_string(t: Tables, b: List[u8], pos: usize, max: usize) -> Result[(List[u8], usize), String] {
+private fn get_string(t: Tables, b: List[u8], pos: usize, max: usize) -> Result[(List[u8], usize), String] {
     if pos >= b.len() { return Err(String.from("hpack: truncated string")) }
     let huff = (b[pos] & 128) != 0
     let (n, p) = get_int(b, pos, 7)?
@@ -313,10 +313,10 @@ fn get_string(t: Tables, b: List[u8], pos: usize, max: usize) -> Result[(List[u8
 
 // ---- the dynamic table ----
 
-fn entry_size(f: http.Header) -> usize { f.name.len() + f.value.len() + 32 }
+private fn entry_size(f: http.Header) -> usize { f.name.len() + f.value.len() + 32 }
 
 /// Evicts the oldest entries (the front of the list) until the table fits `cap`.
-fn evict(inout dyn: List[http.Header], inout size: usize, cap: usize) {
+private fn evict(inout dyn: List[http.Header], inout size: usize, cap: usize) {
     let mut drop: usize = 0
     while size > cap && drop < dyn.len() {
         size -= entry_size(dyn[drop])
@@ -326,7 +326,7 @@ fn evict(inout dyn: List[http.Header], inout size: usize, cap: usize) {
 }
 
 /// Field `i` (1-based) of the static table followed by the dynamic table (newest first).
-fn lookup(t: Tables, dyn: List[http.Header], i: u64) -> Option[http.Header] {
+private fn lookup(t: Tables, dyn: List[http.Header], i: u64) -> Option[http.Header] {
     if i == 0 { return None }
     let n = t.stat.len() as u64
     if i <= n { return Some(t.stat[(i - 1) as usize]) }
@@ -338,7 +338,7 @@ fn lookup(t: Tables, dyn: List[http.Header], i: u64) -> Option[http.Header] {
 // ---- decoder ----
 
 /// HPACK decoder state for one connection direction.
-pub type Decoder = {
+type Decoder = {
     t: Tables,
     dyn: List[http.Header],
     size: usize,
@@ -350,11 +350,11 @@ pub type Decoder = {
 
 /// What `decode` gives: the fields, and whether the header list was over `max_list` (the fields
 /// after the limit are then not in `fields`).
-pub type Decoded = { fields: List[http.Header], too_large: bool }
+type Decoded = { fields: List[http.Header], too_large: bool }
 
 /// A decoder whose dynamic table the peer may grow to `limit` bytes (what we advertised as
 /// SETTINGS_HEADER_TABLE_SIZE).
-pub fn decoder(limit: usize) -> Decoder {
+fn decoder(limit: usize) -> Decoder {
     Decoder(tables(), List.new(), 0, limit, limit, 8192)
 }
 
@@ -458,7 +458,7 @@ impl Decoder {
 // ---- encoder ----
 
 /// HPACK encoder state for one connection direction.
-pub type Encoder = {
+type Encoder = {
     t: Tables,
     dyn: List[http.Header],
     size: usize,
@@ -472,11 +472,11 @@ pub type Encoder = {
 
 /// An encoder using a dynamic table of at most `cap` bytes (it is also the peer's limit until
 /// `set_limit`).
-pub fn encoder(cap: usize) -> Encoder {
+fn encoder(cap: usize) -> Encoder {
     Encoder(tables(), List.new(), 0, cap, cap, -1, List.new())
 }
 
-fn never_indexed(e: Encoder, name: List[u8]) -> bool {
+private fn never_indexed(e: Encoder, name: List[u8]) -> bool {
     if http.eq_s(name, "authorization") || http.eq_s(name, "proxy-authorization") { return true }
     if http.eq_s(name, "cookie") || http.eq_s(name, "set-cookie") { return true }
     for s in e.sensitive {

@@ -1,10 +1,10 @@
-/* A test oracle for http/qpack: libnghttp3's QPACK encoder and decoder, driven from text.
+/* The reference for http/qpack: libnghttp3's QPACK encoder and decoder, driven from text.
  *
- *   qpack_oracle static               the 99 static table entries as nghttp3 decodes them: "i name: value"
- *   qpack_oracle gen SEED BLOCKS      random field lists, one field per line "hex(name) hex(value)", blocks ended by "--"
- *   qpack_oracle encode CAP BLOCKED   those fields on stdin -> per block "E hex" (its encoder stream bytes, maybe empty)
+ *   qpack_reference static               the 99 static table entries as nghttp3 decodes them: "i name: value"
+ *   qpack_reference gen SEED BLOCKS      random field lists, one field per line "hex(name) hex(value)", blocks ended by "--"
+ *   qpack_reference encode CAP BLOCKED   those fields on stdin -> per block "E hex" (its encoder stream bytes, maybe empty)
  *                                     and "P hex" (the field section); the decoder acknowledges nothing
- *   qpack_oracle decode CAP BLOCKED   "E hex" and "P hex" lines on stdin (the P lines are streams 0, 4, 8, ...) -> the fields
+ *   qpack_reference decode CAP BLOCKED   "E hex" and "P hex" lines on stdin (the P lines are streams 0, 4, 8, ...) -> the fields
  *                                     of each section as `gen` prints them, then "--"; "BLOCKED" or "ERROR n" instead on failure
  *
  * tests/qpack_interop.sh builds it (it needs libnghttp3 only, not its header: the prototypes are declared here) and checks
@@ -161,6 +161,6 @@ int main(int argc, char **argv) {
   if (argc >= 4 && !strcmp(argv[1], "gen")) { gen((unsigned)atoi(argv[2]), atoi(argv[3])); return 0; }
   if (argc >= 4 && !strcmp(argv[1], "decode")) return do_decode(atol(argv[2]), atol(argv[3]));
   if (argc >= 4 && !strcmp(argv[1], "encode")) return do_encode(atol(argv[2]), atol(argv[3]));
-  fprintf(stderr, "usage: qpack_oracle static | gen SEED BLOCKS | encode CAP BLOCKED | decode CAP BLOCKED\n");
+  fprintf(stderr, "usage: qpack_reference static | gen SEED BLOCKS | encode CAP BLOCKED | decode CAP BLOCKED\n");
   return 2;
 }

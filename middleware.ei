@@ -52,7 +52,7 @@ import http
 import http.problem
 
 /// Applies `layers` to `h`, the first one outermost: `chain(h, [a, b])` is `a(b(h))`.
-pub fn chain(h: http.Handler, layers: List[http.Middleware]) -> http.Handler {
+fn chain(h: http.Handler, layers: List[http.Middleware]) -> http.Handler {
     let mut out = h.copy()
     let mut i = layers.len()
     while i > 0 {
@@ -65,14 +65,14 @@ pub fn chain(h: http.Handler, layers: List[http.Middleware]) -> http.Handler {
 
 // ---- containing a trap
 
-fn bfield(key: str, v: List[u8], max: usize) -> logging.Field {
+private fn bfield(key: str, v: List[u8], max: usize) -> logging.Field {
     let cut = if v.len() > max { bytes.slice(v, 0, max) } else { v }
     logging.text(key, utf8.lossy(cut))
 }
 
 /// The log record of a contained trap (a handler's panic: `recover` and http/server): the method, the path (cut at 200 bytes, made valid
 /// UTF-8; the logger escapes it) and the trap's text. Nothing of it goes to the client.
-pub fn trap_fields(method: List[u8], path: List[u8], why: String) -> logging.Fields {
+fn trap_fields(method: List[u8], path: List[u8], why: String) -> logging.Fields {
     logging.fields().add(bfield("method", method, 32)).add(bfield("path", path, 200)).text("trap", why)
 }
 
@@ -90,7 +90,7 @@ pub fn trap_fields(method: List[u8], path: List[u8], why: String) -> logging.Fie
 /// leaks (no drops run) and a `sync.Lock` it held in `modify` stays empty, so a handler that
 /// traps inside a lock shared with other requests takes that lock's value with it; put such
 /// state behind a lock the handler cannot trap in, or validate before computing.
-pub fn recover(lg: Option[logging.Logger], h: http.Handler) -> http.Handler uses io, clock {
+fn recover(lg: Option[logging.Logger], h: http.Handler) -> http.Handler uses io, clock {
     |req: http.Request| -> http.Response {
         let method = req.method.copy()
         let path = req.path.copy()
@@ -112,13 +112,13 @@ pub fn recover(lg: Option[logging.Logger], h: http.Handler) -> http.Handler uses
 // ---- request ids
 
 /// Where request ids come from: `<prefix>-<n>` with a counter shared by copies.
-pub type Ids = { prefix: List[u8], next: atomic.Atomic }
+type Ids = { prefix: List[u8], next: atomic.Atomic }
 
 /// Ids `<prefix>-1`, `<prefix>-2`, ... (a fixed prefix: for tests, or one instance).
-pub fn ids(prefix: str) -> Ids { Ids(sys.lit(prefix), atomic.new(0)) }
+fn ids(prefix: str) -> Ids { Ids(sys.lit(prefix), atomic.new(0)) }
 
 /// Ids with a random 8-byte hex prefix, so ids from different processes don't collide.
-pub fn random_ids() -> Result[Ids, ioerror.Error] uses io {
+fn random_ids() -> Result[Ids, ioerror.Error] uses io {
     let b = random.bytes(8)?
     Ok(Ids(encoding.hex(b).bytes(), atomic.new(0)))
 }
@@ -136,7 +136,7 @@ impl Ids {
 
 /// Whether a client's request id is acceptable: 1 to 128 bytes of letters, digits and
 /// `-._:` (anything else could forge log lines or headers downstream).
-pub fn valid_id(s: List[u8]) -> bool {
+fn valid_id(s: List[u8]) -> bool {
     if s.len() == 0 || s.len() > 128 { return false }
     for c in s {
         if !(bytes.is_alpha(c) || bytes.is_digit(c) || c == 45 || c == 46 || c == 95 || c == 58) { return false }
@@ -145,7 +145,7 @@ pub fn valid_id(s: List[u8]) -> bool {
 }
 
 /// Gives every request an id (see the module comment).
-pub fn request_id(ids: Ids, h: http.Handler) -> http.Handler {
+fn request_id(ids: Ids, h: http.Handler) -> http.Handler {
     |req: http.Request| -> http.Response {
         let id = match req.header("x-request-id") {
             Some(v) => if valid_id(v) { v } else { ids.next() }
@@ -163,7 +163,7 @@ pub fn request_id(ids: Ids, h: http.Handler) -> http.Handler {
 
 /// Seconds since the epoch (with nanoseconds) as RFC 3339 UTC with milliseconds:
 /// "2026-10-31T09:15:02.250Z".
-pub fn rfc3339(unix_ns: i64) -> List[u8] {
+fn rfc3339(unix_ns: i64) -> List[u8] {
     let ns: i64 = if unix_ns < 0 { 0 } else { unix_ns }
     let secs = ns / 1000000000
     let ms = (ns / 1000000) % 1000
@@ -198,7 +198,7 @@ pub fn rfc3339(unix_ns: i64) -> List[u8] {
     out
 }
 
-fn digits(inout out: List[u8], n: i64, width: usize) {
+private fn digits(inout out: List[u8], n: i64, width: usize) {
     let s = bytes.from_i64(n)
     let mut k = s.len()
     while k < width {
@@ -210,7 +210,7 @@ fn digits(inout out: List[u8], n: i64, width: usize) {
 
 /// One access-log line (without the newline): time, request id, peer, method, path, query,
 /// status, body bytes sent, duration in microseconds.
-pub fn log_line(unix_ns: i64, req: http.Request, resp: http.Response, dur_ns: i64) -> List[u8] {
+fn log_line(unix_ns: i64, req: http.Request, resp: http.Response, dur_ns: i64) -> List[u8] {
     let mut out = sys.lit("{{\"time\":")
     json.quote_into(inout out, rfc3339(unix_ns))
     let id = match req.get_ctx("request_id") {
@@ -254,7 +254,7 @@ pub fn log_line(unix_ns: i64, req: http.Request, resp: http.Response, dur_ns: i6
 /// response is made. The Lock makes lines from different workers whole; a write that fails
 /// is dropped (a request doesn't fail because its log line couldn't be written). Put it
 /// inside `request_id` to log the id.
-pub fn access_log[W: stream.Writer + Copy](out: sync.Lock[W], h: http.Handler) -> http.Handler uses io, clock {
+fn access_log[W: stream.Writer + Copy](out: sync.Lock[W], h: http.Handler) -> http.Handler uses io, clock {
     |req: http.Request| -> http.Response {
         let t0 = time.mono_ns()
         let resp = h(req)
@@ -275,7 +275,7 @@ pub fn access_log[W: stream.Writer + Copy](out: sync.Lock[W], h: http.Handler) -
 /// The typed fields of a request's access record: id (the request id), peer, method, path,
 /// query (when there is one), status, bytes (of the body), duration_us and principal (when an
 /// authentication layer found one).
-pub fn access_fields(req: http.Request, resp: http.Response, dur_ns: i64) -> logging.Fields {
+fn access_fields(req: http.Request, resp: http.Response, dur_ns: i64) -> logging.Fields {
     let id = match req.get_ctx("request_id") {
         Some(v) => v
         None => resp.header("x-request-id").unwrap_or(List.new())
@@ -307,7 +307,7 @@ pub fn access_fields(req: http.Request, resp: http.Response, dur_ns: i64) -> log
 /// The access record as a `logging` line for a logger `lg` at `time_ms` (milliseconds since
 /// the epoch): `{"time", "level", "msg":"request", <lg's base fields>, <access_fields>}`; the
 /// level is `Error` for a 5xx answer and `Info` otherwise. For tests with a fixed clock.
-pub fn access_line(lg: logging.Logger, time_ms: i64, req: http.Request, resp: http.Response, dur_ns: i64) -> List[u8] {
+fn access_line(lg: logging.Logger, time_ms: i64, req: http.Request, resp: http.Response, dur_ns: i64) -> List[u8] {
     let level = if resp.status >= 500 { logging.Error } else { logging.Info }
     logging.format(time_ms, level, String.from("request"), lg.carried(), access_fields(req, resp, dur_ns))
 }
@@ -317,7 +317,7 @@ pub fn access_line(lg: logging.Logger, time_ms: i64, req: http.Request, resp: ht
 /// `version`) with the typed fields of `access_fields`, goes where the logger goes
 /// (stderr or stdout) and obeys its minimum level (a 5xx is logged at `Error`, the rest at
 /// `Info`). Put it inside `request_id` to log the id.
-pub fn access_log_with(lg: logging.Logger, h: http.Handler) -> http.Handler uses io, clock {
+fn access_log_with(lg: logging.Logger, h: http.Handler) -> http.Handler uses io, clock {
     |req: http.Request| -> http.Response {
         let t0 = time.mono_ns()
         let resp = h(req)
@@ -335,7 +335,7 @@ pub fn access_log_with(lg: logging.Logger, h: http.Handler) -> http.Handler uses
 
 /// A handler that returns an ApiError instead of failing, as an ordinary handler: an Err is
 /// answered with its problem+json response.
-pub fn errors(h: fn(http.Request) -> Result[http.Response, problem.ApiError]) -> http.Handler {
+fn errors(h: fn(http.Request) -> Result[http.Response, problem.ApiError]) -> http.Handler {
     |req: http.Request| -> http.Response {
         match h(req) {
             Ok(r) => r
@@ -345,7 +345,7 @@ pub fn errors(h: fn(http.Request) -> Result[http.Response, problem.ApiError]) ->
 }
 
 /// Whether `r` is exactly what `http.error_response(r.status)` makes.
-fn is_plain_error(r: http.Response) -> bool {
+private fn is_plain_error(r: http.Response) -> bool {
     if r.status < 400 { return false }
     let ct = r.header("content-type").unwrap_or(List.new())
     bytes.eq(ct, sys.lit("text/plain; charset=utf-8")) && bytes.eq(r.body, http.error_response(r.status).body)
@@ -353,7 +353,7 @@ fn is_plain_error(r: http.Response) -> bool {
 
 /// The package's plain-text error responses as problem+json (headers such as `Allow` and
 /// `Retry-After` kept); every other response unchanged.
-pub fn problems(h: http.Handler) -> http.Handler {
+fn problems(h: http.Handler) -> http.Handler {
     |req: http.Request| -> http.Response {
         let r = h(req)
         if !is_plain_error(r) { return r }
@@ -370,7 +370,7 @@ pub fn problems(h: http.Handler) -> http.Handler {
 // ---- limits per route
 
 /// 413 (problem+json) when the body is longer than `max` bytes.
-pub fn body_limit(max: usize, h: http.Handler) -> http.Handler {
+fn body_limit(max: usize, h: http.Handler) -> http.Handler {
     |req: http.Request| -> http.Response {
         if req.body.len() <= max { return h(req) }
         let mut d = sys.lit("the body is ")
@@ -388,7 +388,7 @@ pub fn body_limit(max: usize, h: http.Handler) -> http.Handler {
 /// stackless tasks: docs/services.md N5, N6): it runs to its end on its worker and its
 /// answer is dropped, so a pool of its own per route bounds how many threads slow
 /// handlers can hold; a handler that waits on something should wait until `req.deadline`.
-pub fn timeout(d: time.Duration, pool: task.Pool, h: http.Handler) -> http.Handler uses io, clock {
+fn timeout(d: time.Duration, pool: task.Pool, h: http.Handler) -> http.Handler uses io, clock {
     |req: http.Request| -> http.Response {
         let dl = time.after(d).earlier(req.deadline)
         let mut r = req.copy()
@@ -426,7 +426,7 @@ pub fn timeout(d: time.Duration, pool: task.Pool, h: http.Handler) -> http.Handl
 /// `origins`: exact origins ("https://app.example.com"); `any`: every origin (`*`, or the
 /// origin echoed when `credentials`). `methods` and `headers` answer preflights; `expose`
 /// lists response headers a page may read; `max_age` is how long (s) a preflight is cached.
-pub type Cors = {
+type Cors = {
     origins: List[List[u8]],
     any: bool,
     methods: List[List[u8]],
@@ -439,7 +439,7 @@ pub type Cors = {
 /// No origin allowed yet; methods GET, HEAD, POST, PUT, PATCH, DELETE; request headers
 /// Content-Type, Authorization, X-Request-Id; `X-Request-Id` exposed; preflights cached 10
 /// minutes; no credentials.
-pub fn cors_config() -> Cors {
+fn cors_config() -> Cors {
     let mut ms: List[List[u8]] = List.new()
     for m in ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"] { ms.push(sys.lit(m)) }
     let mut hs: List[List[u8]] = List.new()
@@ -515,7 +515,7 @@ impl Cors {
 }
 
 /// Adds `v` to the response's Vary header.
-fn add_vary(inout r: http.Response, v: List[u8]) {
+private fn add_vary(inout r: http.Response, v: List[u8]) {
     match r.header("vary") {
         Some(old) => {
             for t in http.list_items(old) {
@@ -537,7 +537,7 @@ fn add_vary(inout r: http.Response, v: List[u8]) {
 /// header are allowed, else 403 (problem+json). Any other request from an allowed origin gets
 /// `Access-Control-Allow-Origin` (and `-Expose-Headers`, `-Allow-Credentials`, `Vary: Origin`)
 /// on its response; from another origin it gets none, so the browser hides the response.
-pub fn cors(c: Cors, h: http.Handler) -> http.Handler {
+fn cors(c: Cors, h: http.Handler) -> http.Handler {
     |req: http.Request| -> http.Response {
         let origin = match req.header("origin") {
             Some(o) => o
@@ -578,7 +578,7 @@ pub fn cors(c: Cors, h: http.Handler) -> http.Handler {
 
 // ---- authentication hooks
 
-fn challenge(scheme: str, realm: List[u8], extra: str, detail: str) -> http.Response {
+private fn challenge(scheme: str, realm: List[u8], extra: str, detail: str) -> http.Response {
     let mut r = problem.unauthorized(detail).response()
     let mut v = sys.lit(scheme)
     bytes.append(inout v, sys.lit(" realm=\""))
@@ -591,7 +591,7 @@ fn challenge(scheme: str, realm: List[u8], extra: str, detail: str) -> http.Resp
 
 /// The credentials of an `Authorization: <scheme> <credentials>` header (scheme compared
 /// case-insensitively); None when absent or another scheme.
-pub fn credentials(req: http.Request, scheme: str) -> Option[List[u8]] {
+fn credentials(req: http.Request, scheme: str) -> Option[List[u8]] {
     let v = req.header("authorization")?
     let s = sys.lit(scheme)
     if v.len() <= s.len() + 1 || v[s.len()] != 32 { return None }
@@ -605,12 +605,12 @@ pub fn credentials(req: http.Request, scheme: str) -> Option[List[u8]] {
 /// valid token, None otherwise. No or another kind of credentials: 401 with
 /// `WWW-Authenticate: Bearer realm="<realm>"`; a token `check` refuses: 401 with
 /// `error="invalid_token"`. Otherwise the principal is `req.get_ctx("principal")`.
-pub fn bearer(realm: str, check: fn(List[u8]) -> Option[List[u8]], h: http.Handler) -> http.Handler {
+fn bearer(realm: str, check: fn(List[u8]) -> Option[List[u8]], h: http.Handler) -> http.Handler {
     bearer_in(sys.lit(realm), check, h)
 }
 
 /// `bearer` with the realm as bytes.
-pub fn bearer_in(rl: List[u8], check: fn(List[u8]) -> Option[List[u8]], h: http.Handler) -> http.Handler {
+fn bearer_in(rl: List[u8], check: fn(List[u8]) -> Option[List[u8]], h: http.Handler) -> http.Handler {
     |req: http.Request| -> http.Response {
         let tok = match credentials(req, "Bearer") {
             Some(t) => t
@@ -630,7 +630,7 @@ pub fn bearer_in(rl: List[u8], check: fn(List[u8]) -> Option[List[u8]], h: http.
 }
 
 /// A token check from a fixed table of (token, principal), compared in constant time.
-pub fn token_table(entries: List[(List[u8], List[u8])]) -> fn(List[u8]) -> Option[List[u8]] {
+fn token_table(entries: List[(List[u8], List[u8])]) -> fn(List[u8]) -> Option[List[u8]] {
     |tok: List[u8]| -> Option[List[u8]] {
         let mut found: Option[List[u8]] = None
         for e in entries {
@@ -646,7 +646,7 @@ pub fn token_table(entries: List[(List[u8], List[u8])]) -> fn(List[u8]) -> Optio
 /// the user is then the principal. Otherwise 401 with `WWW-Authenticate: Basic
 /// realm="<realm>", charset="UTF-8"`. Only over TLS (a proxy's, C51): the password travels in
 /// the clear.
-pub fn basic(realm: str, check: fn(List[u8], List[u8]) -> bool, h: http.Handler) -> http.Handler {
+fn basic(realm: str, check: fn(List[u8], List[u8]) -> bool, h: http.Handler) -> http.Handler {
     let rl = sys.lit(realm)
     |req: http.Request| -> http.Response {
         let raw = match credentials(req, "Basic") {

@@ -72,17 +72,17 @@ import http.transport
 /// ends our side of the connection once everything is written (a half-close, so a read that is waiting sees the end);
 /// `release()`: lets go of the connection for good (closes the descriptor), called once, after the last read and write. A
 /// descriptor is not closed while a task still reads or writes it: its number could be reused by another connection.
-pub type Wire = {
+type Wire = {
     read: fn(usize, time.Deadline) -> Result[List[u8], ioerror.Error],
     write: fn(List[u8], time.Deadline) -> Result[(), ioerror.Error],
     close: fn(),
     release: fn(),
 }
 
-fn closed_err() -> ioerror.Error { ioerror.new(ioerror.BrokenPipe, "the connection is closed") }
+private fn closed_err() -> ioerror.Error { ioerror.new(ioerror.BrokenPipe, "the connection is closed") }
 
 /// A wire over a transport (a socket, or a TLS session on one).
-pub fn wire_of_transport(t: transport.Transport) -> Wire uses net, io, clock {
+fn wire_of_transport(t: transport.Transport) -> Wire uses net, io, clock {
     let rd = |max: usize, dl: time.Deadline| -> Result[List[u8], ioerror.Error] {
         match t.read_by(max as i64, dl) {
             Ok(Some(b)) => { Ok(b) }
@@ -121,7 +121,7 @@ pub fn wire_of_transport(t: transport.Transport) -> Wire uses net, io, clock {
 
 /// A wire over the `http.Duplex` of an upgraded connection; `close` ends the connection (the
 /// server closes it when the handler's `run` returns, so a no-op is often right).
-pub fn wire_of_duplex(d: http.Duplex, close: fn()) -> Wire {
+fn wire_of_duplex(d: http.Duplex, close: fn()) -> Wire {
     let rd = d.recv
     let wr = d.send
     Wire(rd, |data: List[u8], dl: time.Deadline| -> Result[(), ioerror.Error] { wr(data) }, close, || -> () {})
@@ -129,21 +129,21 @@ pub fn wire_of_duplex(d: http.Duplex, close: fn()) -> Wire {
 
 // ---- errors and options ----
 
-pub const ERR_TIMEOUT: i32 = 1
+const ERR_TIMEOUT: i32 = 1
 /// the peer reset the stream (`code`), or the stream was reset locally
-pub const ERR_RESET: i32 = 2
+const ERR_RESET: i32 = 2
 /// the connection ended (`code`: the error of a GOAWAY, or INTERNAL_ERROR for a lost connection)
-pub const ERR_CLOSED: i32 = 3
+const ERR_CLOSED: i32 = 3
 /// a call that the state of the stream does not allow
-pub const ERR_STATE: i32 = 4
+const ERR_STATE: i32 = 4
 /// what was passed is not a valid message
-pub const ERR_INVALID: i32 = 5
+const ERR_INVALID: i32 = 5
 
 /// What a stream or connection call fails with: a `kind` (the `ERR_` constants), the HTTP/2 error
 /// `code` that goes with it, and a message.
-pub type Error = { kind: i32, code: u32, why: String }
+type Error = { kind: i32, code: u32, why: String }
 
-fn err(kind: i32, code: u32, why: str) -> Error { Error(kind, code, String.from(why)) }
+private fn err(kind: i32, code: u32, why: str) -> Error { Error(kind, code, String.from(why)) }
 
 impl Show for Error {
     fn show(self, inout out: String) { out.append(self.why) }
@@ -162,7 +162,7 @@ impl Error {
 }
 
 /// The limits and timeouts of a connection.
-pub type Options = {
+type Options = {
     /// streams the peer may have open at once (our SETTINGS_MAX_CONCURRENT_STREAMS)
     max_streams: u32,
     /// the window of each stream we receive on, and of the connection
@@ -192,7 +192,7 @@ pub type Options = {
 /// 100 concurrent streams, 1 MiB stream windows and a 4 MiB connection window, 16 KiB frames, 64 KiB
 /// of headers, the default 4 KiB HPACK table, 1 MiB request bodies in `handler`, 10 s for SETTINGS and
 /// for every write, no idle limit, 400 resets per 10 s, no extended CONNECT.
-pub fn options() -> Options {
+fn options() -> Options {
     Options(100, 1048576, 4194304, 16384, 65536, 4096, 1048576, time.seconds(10), time.seconds(10), time.zero(), 400, false)
 }
 
@@ -200,7 +200,7 @@ pub fn options() -> Options {
 
 /// One stream. `send_win` is what the peer allows us to send, `recv_win` what we allow it to send;
 /// `consumed` is what the application read and we have not yet given back as WINDOW_UPDATE.
-type Strm = {
+private type Strm = {
     id: u32,
     in_done: bool,
     out_done: bool,
@@ -225,14 +225,14 @@ type Strm = {
     head_req: bool,
 }
 
-fn new_strm(id: u32, send_win: i64, recv_win: i64) -> Strm {
+private fn new_strm(id: u32, send_win: i64, recv_win: i64) -> Strm {
     Strm(id, false, false, -1, false, send_win, recv_win, 0, List.new(), 0, None, None, -1, 0, List.new(), List.new(), false, true, false, false)
 }
 
-fn is_done(s: Strm) -> bool { s.reset >= 0 || (s.in_done && s.out_done) }
+private fn is_done(s: Strm) -> bool { s.reset >= 0 || (s.in_done && s.out_done) }
 
 /// The connection: windows, the table of streams, what the peer told us in SETTINGS, GOAWAY state.
-type Core = {
+private type Core = {
     streams: Map[u32, sync.Lock[Strm]],
     send_win: i64,
     recv_win: i64,
@@ -266,12 +266,12 @@ type Core = {
     reset_gone: List[u32],
 }
 
-fn new_core(client: bool, opt: Options) -> Core {
+private fn new_core(client: bool, opt: Options) -> Core {
     Core(Map.new(), 65535, 65535, 0, 65535, 16384, 100, if client { 1 } else { 2 }, 0, 0, -1, 0, false, false, String.from(""), 0, List.new(), List.new(), List.new(), false, List.new(), 0, 0, false, false, 0, 0, List.new())
 }
 
 /// A connection (a handle: copies share it).
-pub type Conn = {
+type Conn = {
     core: sync.Lock[Core],
     out: chan.Channel[List[u8]],
     enc: sync.Lock[hpack.Encoder],
@@ -283,26 +283,26 @@ pub type Conn = {
 }
 
 /// One stream of a connection (a handle). `rpk` and `wpk` are the wake-ups of its reader and writer.
-pub type Stream = { conn: Conn, id: u32, sl: sync.Lock[Strm], rpk: sync.Parker, wpk: sync.Parker }
+type Stream = { conn: Conn, id: u32, sl: sync.Lock[Strm], rpk: sync.Parker, wpk: sync.Parker }
 
 /// What serves one request stream (`serve`): called in a task of its own; the stream is released
 /// when it returns.
-pub type StreamHandler = fn(Stream)
+type StreamHandler = fn(Stream)
 
 /// A layer around a stream handler (what `server.Config.h2_wrap` takes): it gets the handler that serves
 /// ordinary HTTP requests and returns the one the connection uses, so it can take some streams itself (gRPC
 /// takes those whose content-type is `application/grpc`) and pass the rest on.
-pub type Middleware = fn(StreamHandler) -> StreamHandler
+type Middleware = fn(StreamHandler) -> StreamHandler
 
 // ---- the writer, and failing a connection ----
 
-fn wake(ps: List[sync.Parker]) uses io {
+private fn wake(ps: List[sync.Parker]) uses io {
     for p in ps { p.unpark() }
 }
 
 /// Queues `frames` for the writer, in order. False when the connection is gone (or its queue does not
 /// drain within the write timeout, which fails it).
-fn emit(c: Conn, frames: List[List[u8]]) -> bool uses io, clock {
+private fn emit(c: Conn, frames: List[List[u8]]) -> bool uses io, clock {
     for f in frames {
         match c.out.send(f, time.after(c.opt.write_timeout)) {
             chan.Sent => {}
@@ -318,7 +318,7 @@ fn emit(c: Conn, frames: List[List[u8]]) -> bool uses io, clock {
 
 /// Ends the connection: marks it closed (the first reason is kept), wakes everything that waits, and
 /// closes the write queue; the writer drains it and then closes the wire.
-fn fail_conn(c: Conn, code: u32, why: String) uses io, clock {
+private fn fail_conn(c: Conn, code: u32, why: String) uses io, clock {
     let first = c.core.modify(|inout k: Core| -> bool {
         if k.closed { return false }
         k.closed = true
@@ -339,7 +339,7 @@ fn fail_conn(c: Conn, code: u32, why: String) uses io, clock {
 }
 
 /// Sends GOAWAY (`last` is the highest peer stream processed) and ends the connection.
-fn goaway_close(c: Conn, code: u32, why: String) uses io, clock {
+private fn goaway_close(c: Conn, code: u32, why: String) uses io, clock {
     let last = c.core.modify(|inout k: Core| -> u32 {
         k.goaway_out = true
         k.last_peer
@@ -348,7 +348,7 @@ fn goaway_close(c: Conn, code: u32, why: String) uses io, clock {
     fail_conn(c, code, why)
 }
 
-fn writer(c: Conn) uses io, clock {
+private fn writer(c: Conn) uses io, clock {
     let mut dead = false
     while true {
         match c.out.recv(time.never()) {
@@ -379,7 +379,7 @@ fn writer(c: Conn) uses io, clock {
     c.wire.close()
 }
 
-fn msg_of(a: str, b: String) -> String {
+private fn msg_of(a: str, b: String) -> String {
     let mut l = String.from(a)
     l.append(b)
     l
@@ -388,7 +388,7 @@ fn msg_of(a: str, b: String) -> String {
 // ---- windows, and settling a stream ----
 
 /// The application consumed `n` bytes of connection-level data: gives window back once half of it is owed.
-fn credit_conn(c: Conn, n: i64) uses io, clock {
+private fn credit_conn(c: Conn, n: i64) uses io, clock {
     if n <= 0 { return }
     let half = (c.opt.conn_window as i64) / 2
     let inc = c.core.modify(|inout k: Core| -> i64 {
@@ -409,7 +409,7 @@ fn credit_conn(c: Conn, n: i64) uses io, clock {
 /// After anything that may have finished a stream: counts it out (waking whoever waits for a free
 /// slot), gives the connection window back for what was never read, and forgets it once the
 /// application let go of it too.
-fn settle(c: Conn, id: u32) uses io, clock {
+private fn settle(c: Conn, id: u32) uses io, clock {
     let unread = c.core.modify(|inout k: Core| -> i64 {
         match k.streams.get(id) {
             Some(sl) => {
@@ -447,27 +447,27 @@ fn settle(c: Conn, id: u32) uses io, clock {
     credit_conn(c, unread)
 }
 
-fn reset_err(code: u32, local: bool) -> Error {
+private fn reset_err(code: u32, local: bool) -> Error {
     let mut m = String.from(if local { "the stream was reset (" } else { "the peer reset the stream (" })
     m.append(h2frame.code_name(code))
     m.push_str(")")
     Error(ERR_RESET, code, m)
 }
 
-fn closed_conn_err(code: u32, why: String) -> Error { Error(ERR_CLOSED, code, why) }
+private fn closed_conn_err(code: u32, why: String) -> Error { Error(ERR_CLOSED, code, why) }
 
 // ---- a stream's API ----
 
-type Poll = | Data(b: List[u8], wu: i64) | End | Pending | Failed(e: Error)
+private type Poll = | Data(b: List[u8], wu: i64) | End | Pending | Failed(e: Error)
 
-type Gate = | Open(n: i64) | Block | Dead(e: Error)
+private type Gate = | Open(n: i64) | Block | Dead(e: Error)
 
-fn stream_failure(s: Strm) -> Option[Error] {
+private fn stream_failure(s: Strm) -> Option[Error] {
     if s.reset >= 0 { return Some(reset_err(s.reset as u32, false)) }
     None
 }
 
-fn conn_failure(c: Conn) -> Option[Error] {
+private fn conn_failure(c: Conn) -> Option[Error] {
     c.core.modify(|inout k: Core| -> Option[Error] {
         if k.closed { return Some(closed_conn_err(k.code, k.why.copy())) }
         None
@@ -477,10 +477,10 @@ fn conn_failure(c: Conn) -> Option[Error] {
 /// Whether `e`, from a client's `Stream.send` of a request it has not ended itself, says that the server has already sent
 /// its whole response and stopped the request with RST_STREAM NO_ERROR (RFC 9113 section 8.1: a 401 or a 413 to a body it
 /// does not want). The request is over and the response is there to be read, so it is not a failure of the exchange.
-pub fn answered_early(e: Error) -> bool { e.kind == ERR_STATE && e.code == h2frame.STREAM_CLOSED }
+fn answered_early(e: Error) -> bool { e.kind == ERR_STATE && e.code == h2frame.STREAM_CLOSED }
 
 /// Why a stream that ended or was reset, or whose connection is gone, cannot be used.
-fn dead_reason(st: Stream) -> Error {
+private fn dead_reason(st: Stream) -> Error {
     match conn_failure(st.conn) {
         Some(e) => { e }
         None => { err(ERR_STATE, h2frame.STREAM_CLOSED, "the stream is closed") }
@@ -868,7 +868,7 @@ impl Stream {
 
 /// Encodes `hs` and queues it as one run of HEADERS and CONTINUATION frames. The encoder's lock is
 /// held across both, so header blocks reach the wire in the order they were compressed.
-fn send_block(c: Conn, id: u32, hs: List[http.Header], end: bool) -> Result[(), Error] uses io, clock {
+private fn send_block(c: Conn, id: u32, hs: List[http.Header], end: bool) -> Result[(), Error] uses io, clock {
     let max = c.core.modify(|inout k: Core| -> usize { k.peer_frame })
     let ok = c.enc.modify(|inout e: hpack.Encoder| -> bool {
         let mut blk: List[u8] = List.new()
@@ -884,11 +884,11 @@ fn send_block(c: Conn, id: u32, hs: List[http.Header], end: bool) -> Result[(), 
 
 // ---- message validation (RFC 9113 section 8) ----
 
-fn conn_specific(n: List[u8]) -> bool {
+private fn conn_specific(n: List[u8]) -> bool {
     http.eq_s(n, "connection") || http.eq_s(n, "keep-alive") || http.eq_s(n, "proxy-connection") || http.eq_s(n, "transfer-encoding") || http.eq_s(n, "upgrade")
 }
 
-fn pseudo_ok(n: List[u8], kind: i32) -> bool {
+private fn pseudo_ok(n: List[u8], kind: i32) -> bool {
     if kind == 0 { return http.eq_s(n, ":method") || http.eq_s(n, ":scheme") || http.eq_s(n, ":path") || http.eq_s(n, ":authority") || http.eq_s(n, ":protocol") }
     if kind == 1 { return http.eq_s(n, ":status") }
     false
@@ -899,7 +899,7 @@ fn pseudo_ok(n: List[u8], kind: i32) -> bool {
 /// connection-specific fields; `te` only says `trailers`; values have no NUL, CR or LF and no leading
 /// or trailing whitespace; a request has :method, :scheme and a non-empty :path (a CONNECT only :method
 /// and :authority); a response has :status of three digits.
-fn check_fields(hs: List[http.Header], kind: i32) -> Result[(), String] {
+private fn check_fields(hs: List[http.Header], kind: i32) -> Result[(), String] {
     let mut regular = false
     let mut seen: List[List[u8]] = List.new()
     for f in hs {
@@ -968,7 +968,7 @@ fn check_fields(hs: List[http.Header], kind: i32) -> Result[(), String] {
 }
 
 /// A response head to send: valid, `:status` first; true when it is informational (1xx).
-fn check_response_head(hs: List[http.Header]) -> Result[bool, String] {
+private fn check_response_head(hs: List[http.Header]) -> Result[bool, String] {
     check_fields(hs, 1)?
     if hs.len() == 0 || !http.eq_s(hs[0].name, ":status") { return Err(String.from(":status must be the first field")) }
     let v = hs[0].value
@@ -977,7 +977,7 @@ fn check_response_head(hs: List[http.Header]) -> Result[bool, String] {
 }
 
 /// The Content-Length of a message (-1: none); an error when they disagree or are not numbers.
-fn content_length(hs: List[http.Header]) -> Result[i64, String] {
+private fn content_length(hs: List[http.Header]) -> Result[i64, String] {
     let mut out: i64 = -1
     for f in hs {
         if http.eq_s(f.name, "content-length") {
@@ -994,7 +994,7 @@ fn content_length(hs: List[http.Header]) -> Result[i64, String] {
     Ok(out)
 }
 
-fn status_of(hs: List[http.Header]) -> i32 {
+private fn status_of(hs: List[http.Header]) -> i32 {
     match http.find_s(hs, ":status") {
         Some(v) => {
             if v.len() != 3 { return 0 }
@@ -1006,7 +1006,7 @@ fn status_of(hs: List[http.Header]) -> i32 {
 
 // ---- the reader: frames in ----
 
-type Rd = {
+private type Rd = {
     fd: h2frame.Decoder,
     dec: hpack.Decoder,
     hb: List[u8],
@@ -1022,10 +1022,10 @@ type Rd = {
     tasks: Map[u32, Task[i32]],
 }
 
-fn fatal(code: u32, why: str) -> Error { Error(ERR_CLOSED, code, String.from(why)) }
+private fn fatal(code: u32, why: str) -> Error { Error(ERR_CLOSED, code, String.from(why)) }
 
 /// RST_STREAM `code` for a stream, and the stream (when we have it) marked reset.
-fn stream_error(c: Conn, id: u32, code: u32) uses io, clock {
+private fn stream_error(c: Conn, id: u32, code: u32) uses io, clock {
     let found = c.core.modify(|inout k: Core| -> Option[sync.Lock[Strm]] { k.streams.get(id) })
     match found {
         Some(sl) => {
@@ -1044,7 +1044,7 @@ fn stream_error(c: Conn, id: u32, code: u32) uses io, clock {
     settle(c, id)
 }
 
-fn on_settings(c: Conn, f: h2frame.Frame) -> Result[(), Error] uses io, clock {
+private fn on_settings(c: Conn, f: h2frame.Frame) -> Result[(), Error] uses io, clock {
     if (f.flags & h2frame.ACK) != 0 {
         c.core.modify(|inout k: Core| -> () { k.settings_acked = true })
         return Ok(())
@@ -1098,7 +1098,7 @@ fn on_settings(c: Conn, f: h2frame.Frame) -> Result[(), Error] uses io, clock {
     Ok(())
 }
 
-fn on_ping(c: Conn, f: h2frame.Frame) -> Result[(), Error] uses io, clock {
+private fn on_ping(c: Conn, f: h2frame.Frame) -> Result[(), Error] uses io, clock {
     if (f.flags & h2frame.ACK) != 0 {
         let pl = f.payload
         c.core.modify(|inout k: Core| -> () {
@@ -1113,7 +1113,7 @@ fn on_ping(c: Conn, f: h2frame.Frame) -> Result[(), Error] uses io, clock {
     Ok(())
 }
 
-fn on_goaway(c: Conn, f: h2frame.Frame) -> Result[(), Error] uses io, clock {
+private fn on_goaway(c: Conn, f: h2frame.Frame) -> Result[(), Error] uses io, clock {
     let (last, code) = h2frame.parse_goaway(f.payload)
     let refused = c.core.modify(|inout k: Core| -> List[u32] {
         k.goaway_in = last as i64
@@ -1130,12 +1130,12 @@ fn on_goaway(c: Conn, f: h2frame.Frame) -> Result[(), Error] uses io, clock {
     Ok(())
 }
 
-fn is_idle(k: Core, id: u32, client: bool) -> bool {
+private fn is_idle(k: Core, id: u32, client: bool) -> bool {
     if client { return id >= k.next_id || id % 2 == 0 }
     id > k.last_peer || id % 2 == 0
 }
 
-fn on_window_update(c: Conn, f: h2frame.Frame) -> Result[(), Error] uses io, clock {
+private fn on_window_update(c: Conn, f: h2frame.Frame) -> Result[(), Error] uses io, clock {
     let inc = (h2frame.u32_of(f.payload, 0) & 2147483647) as i64
     if f.stream == 0 {
         if inc == 0 { return Err(fatal(h2frame.PROTOCOL_ERROR, "a WINDOW_UPDATE of 0")) }
@@ -1177,7 +1177,7 @@ fn on_window_update(c: Conn, f: h2frame.Frame) -> Result[(), Error] uses io, clo
     Ok(())
 }
 
-fn on_rst(c: Conn, f: h2frame.Frame) -> Result[(), Error] uses io, clock {
+private fn on_rst(c: Conn, f: h2frame.Frame) -> Result[(), Error] uses io, clock {
     let id = f.stream
     let code = h2frame.u32_of(f.payload, 0)
     let now = time.mono_ms()
@@ -1220,7 +1220,7 @@ fn on_rst(c: Conn, f: h2frame.Frame) -> Result[(), Error] uses io, clock {
     Ok(())
 }
 
-fn on_data(c: Conn, f: h2frame.Frame) -> Result[(), Error] uses io, clock {
+private fn on_data(c: Conn, f: h2frame.Frame) -> Result[(), Error] uses io, clock {
     let id = f.stream
     let n = (f.payload.len() + f.padded) as i64
     let end = (f.flags & h2frame.END_STREAM) != 0
@@ -1284,9 +1284,9 @@ fn on_data(c: Conn, f: h2frame.Frame) -> Result[(), Error] uses io, clock {
 
 // ---- header blocks ----
 
-type Fresh = | Skip | Refuse | Made(sl: sync.Lock[Strm]) | Bad(e: Error)
+private type Fresh = | Skip | Refuse | Made(sl: sync.Lock[Strm]) | Bad(e: Error)
 
-fn on_headers(c: Conn, inout rd: Rd, f: h2frame.Frame, h: Option[StreamHandler]) -> Result[(), Error] uses io, clock, threads {
+private fn on_headers(c: Conn, inout rd: Rd, f: h2frame.Frame, h: Option[StreamHandler]) -> Result[(), Error] uses io, clock, threads {
     let end = (f.flags & h2frame.END_STREAM) != 0
     if (f.flags & h2frame.END_HEADERS) != 0 {
         return process_block(c, inout rd, f.stream, f.payload, end, h)
@@ -1298,7 +1298,7 @@ fn on_headers(c: Conn, inout rd: Rd, f: h2frame.Frame, h: Option[StreamHandler])
     Ok(())
 }
 
-fn on_continuation(c: Conn, inout rd: Rd, f: h2frame.Frame, h: Option[StreamHandler]) -> Result[(), Error] uses io, clock, threads {
+private fn on_continuation(c: Conn, inout rd: Rd, f: h2frame.Frame, h: Option[StreamHandler]) -> Result[(), Error] uses io, clock, threads {
     rd.hb.extend(f.payload)
     if rd.hb.len() > c.opt.max_header_list * 2 { return Err(fatal(h2frame.ENHANCE_YOUR_CALM, "a header block is too large")) }
     if (f.flags & h2frame.END_HEADERS) != 0 {
@@ -1310,7 +1310,7 @@ fn on_continuation(c: Conn, inout rd: Rd, f: h2frame.Frame, h: Option[StreamHand
     Ok(())
 }
 
-fn process_block(c: Conn, inout rd: Rd, id: u32, block: List[u8], end: bool, h: Option[StreamHandler]) -> Result[(), Error] uses io, clock, threads {
+private fn process_block(c: Conn, inout rd: Rd, id: u32, block: List[u8], end: bool, h: Option[StreamHandler]) -> Result[(), Error] uses io, clock, threads {
     let dec = match rd.dec.decode(block, c.opt.max_header_list) {
         Ok(d) => d
         Err(e) => { return Err(Error(ERR_CLOSED, h2frame.COMPRESSION_ERROR, e)) }
@@ -1443,7 +1443,7 @@ fn process_block(c: Conn, inout rd: Rd, id: u32, block: List[u8], end: bool, h: 
 
 // ---- the reader loop ----
 
-fn on_frame(c: Conn, inout rd: Rd, f: h2frame.Frame, h: Option[StreamHandler]) -> Result[(), Error] uses io, clock, threads {
+private fn on_frame(c: Conn, inout rd: Rd, f: h2frame.Frame, h: Option[StreamHandler]) -> Result[(), Error] uses io, clock, threads {
     if rd.hb_on && (f.kind != h2frame.CONTINUATION || f.stream != rd.hb_id) { return Err(fatal(h2frame.PROTOCOL_ERROR, "a header block was interrupted")) }
     if !rd.hb_on && f.kind == h2frame.CONTINUATION { return Err(fatal(h2frame.PROTOCOL_ERROR, "CONTINUATION without HEADERS")) }
     if !rd.settings {
@@ -1481,7 +1481,7 @@ fn on_frame(c: Conn, inout rd: Rd, f: h2frame.Frame, h: Option[StreamHandler]) -
     Ok(())
 }
 
-fn read_preface(c: Conn) -> Result[(), Error] uses io, clock {
+private fn read_preface(c: Conn) -> Result[(), Error] uses io, clock {
     let want = h2frame.preface()
     let dl = time.after(c.opt.settings_timeout)
     let mut got: List[u8] = List.new()
@@ -1501,7 +1501,7 @@ fn read_preface(c: Conn) -> Result[(), Error] uses io, clock {
 }
 
 /// Joins the handler tasks that have finished (they said so on `fin`).
-fn reap(c: Conn, inout rd: Rd) uses io {
+private fn reap(c: Conn, inout rd: Rd) uses io {
     let mut more = true
     while more {
         match c.fin.try_recv() {
@@ -1512,7 +1512,7 @@ fn reap(c: Conn, inout rd: Rd) uses io {
     }
 }
 
-fn reader(c: Conn, h: Option[StreamHandler], stop: fn() -> bool) -> Map[u32, Task[i32]] uses io, clock, threads {
+private fn reader(c: Conn, h: Option[StreamHandler], stop: fn() -> bool) -> Map[u32, Task[i32]] uses io, clock, threads {
     if !c.client {
         match read_preface(c) {
             Ok(z) => {}
@@ -1601,7 +1601,7 @@ fn reader(c: Conn, h: Option[StreamHandler], stop: fn() -> bool) -> Map[u32, Tas
 
 // ---- a connection: starting, serving, connecting, closing ----
 
-fn new_conn(w: Wire, opt: Options, client: bool) -> Conn {
+private fn new_conn(w: Wire, opt: Options, client: bool) -> Conn {
     let out: chan.Channel[List[u8]] = chan.bounded(256)
     let mut core = new_core(client, opt)
     core.recv_win = opt.conn_window as i64
@@ -1610,7 +1610,7 @@ fn new_conn(w: Wire, opt: Options, client: bool) -> Conn {
 }
 
 /// Our SETTINGS, and the window update that raises the connection window to `conn_window`.
-fn first_frames(opt: Options, client: bool) -> List[List[u8]] {
+private fn first_frames(opt: Options, client: bool) -> List[List[u8]] {
     let mut s: List[h2frame.Setting] = List.new()
     if opt.header_table != 4096 { s.push(h2frame.Setting(h2frame.HEADER_TABLE_SIZE, opt.header_table as u32)) }
     if client { s.push(h2frame.Setting(h2frame.ENABLE_PUSH, 0)) }
@@ -1629,13 +1629,13 @@ fn first_frames(opt: Options, client: bool) -> List[List[u8]] {
 /// Serves HTTP/2 on `w` as the server until the connection ends: every request stream runs `h` in a
 /// task of its own. Returns when the connection is closed and its streams are done (or after 10 s of
 /// handlers that do not return).
-pub fn serve(w: Wire, opt: Options, h: StreamHandler) -> Result[(), Error] uses io, clock, threads {
+fn serve(w: Wire, opt: Options, h: StreamHandler) -> Result[(), Error] uses io, clock, threads {
     serve_until(w, opt, h, || -> bool { false })
 }
 
 /// `serve`, ending gracefully (GOAWAY, then the connection closes once its streams are done) when
 /// `stop()` turns true; it is asked every 200 ms or so.
-pub fn serve_until(w: Wire, opt: Options, h: StreamHandler, stop: fn() -> bool) -> Result[(), Error] uses io, clock, threads {
+fn serve_until(w: Wire, opt: Options, h: StreamHandler, stop: fn() -> bool) -> Result[(), Error] uses io, clock, threads {
     let c = new_conn(w, opt, false)
     let wt = spawn(|| -> i32 {
         writer(c)
@@ -1658,7 +1658,7 @@ pub fn serve_until(w: Wire, opt: Options, h: StreamHandler, stop: fn() -> bool) 
 }
 
 /// Waits (at most 10 s) for the handlers of a closed connection to let go of their streams.
-fn drain(c: Conn) uses io, clock {
+private fn drain(c: Conn) uses io, clock {
     let dl = time.after(time.seconds(10))
     while !dl.expired() {
         let n = c.core.modify(|inout k: Core| -> usize { k.streams.len() })
@@ -1669,12 +1669,12 @@ fn drain(c: Conn) uses io, clock {
 
 /// The tasks of a client connection, `end`, which does what `Client.close` does (once), and the owner that calls it
 /// when the last copy goes. Part of `Client`'s representation, not something to make by hand.
-pub type Running = { tasks: List[Task[i32]], end: fn(), own: Mutex[Owner] }
+type Running = { tasks: List[Task[i32]], end: fn(), own: Mutex[Owner] }
 
 /// What the copies of a `Client` share so that the last one to go ends the connection (the Mutex is the language's
 /// handle with an atomic count of holders; it is never locked, because a copy taken out would be dropped too). The
 /// connection's own tasks hold the `Conn` and never this, so the last copy cannot go inside one of them.
-pub type Owner = { end: fn() }
+type Owner = { end: fn() }
 
 impl Drop for Owner {
     // Without it the drop would only wait: the last drop of a Task joins it, and the reader and the writer
@@ -1687,12 +1687,12 @@ impl Drop for Owner {
 
 /// A client connection: the `Conn` and the tasks that run it. `close` ends it and waits for them, and so does
 /// the drop of its last copy: streams still open then fail, so keep the `Client` for as long as its streams.
-pub type Client = { conn: Conn, tasks: Running, scheme: List[u8], authority: List[u8] }
+type Client = { conn: Conn, tasks: Running, scheme: List[u8], authority: List[u8] }
 
 /// Starts HTTP/2 on `w` as the client: sends the preface and SETTINGS and returns at once; the
 /// connection runs in tasks of its own until `close` or the peer's end. Streams are opened with
 /// `Client.conn.open` (or `Client.open`).
-pub fn connect(w: Wire, opt: Options) -> Result[Client, Error] uses io, clock, threads {
+fn connect(w: Wire, opt: Options) -> Result[Client, Error] uses io, clock, threads {
     let c = new_conn(w, opt, true)
     let wt = spawn(|| -> i32 {
         writer(c)
@@ -1731,7 +1731,7 @@ pub fn connect(w: Wire, opt: Options) -> Result[Client, Error] uses io, clock, t
 
 /// Connects to `name:port` over plain TCP and starts HTTP/2 on it (prior-knowledge h2c): the `Client`'s `fetch`
 /// sends `name:port` as the authority. For https use `secure.connect_h2`.
-pub fn dial(name: str, port: i32, opt: Options, dl: time.Deadline) -> Result[Client, ioerror.Error] uses net, io, clock, threads {
+fn dial(name: str, port: i32, opt: Options, dl: time.Deadline) -> Result[Client, ioerror.Error] uses net, io, clock, threads {
     let conn = client.connect_bytes(name.bytes(), port, http.limits(), None, dl)?
     match connect(wire_of_transport(conn.transport()), opt) {
         Ok(c) => { Ok(c.with_target("http".bytes(), conn.host.copy())) }
@@ -1998,7 +1998,7 @@ impl Conn {
     }
 }
 
-fn dead_ping(c: Conn) -> Error {
+private fn dead_ping(c: Conn) -> Error {
     match conn_failure(c) {
         Some(e) => { e }
         None => { err(ERR_CLOSED, h2frame.INTERNAL_ERROR, "the connection is closed") }
@@ -2008,7 +2008,7 @@ fn dead_ping(c: Conn) -> Error {
 // ---- serving an http.Handler over HTTP/2 ----
 
 /// A wire that first gives `left` (bytes already read from the connection), then reads `w`.
-pub fn wire_with_prefix(w: Wire, left: List[u8]) -> Wire {
+fn wire_with_prefix(w: Wire, left: List[u8]) -> Wire {
     let pending = sync.lock(left)
     let rd = w.read
     let wr = w.write
@@ -2028,7 +2028,7 @@ pub fn wire_with_prefix(w: Wire, left: List[u8]) -> Wire {
     Wire(read, wr, cl, rl)
 }
 
-fn bodyless_status(st: i32) -> bool { (st >= 100 && st < 200) || st == 204 || st == 304 }
+private fn bodyless_status(st: i32) -> bool { (st >= 100 && st < 200) || st == 204 || st == 304 }
 
 /// An `http.Handler` as a stream handler: the request is built from the stream's head (`:method`,
 /// `:path`, `:authority` becomes `host`), its body buffered up to `Options.max_body` (more is a 413) and
@@ -2036,7 +2036,7 @@ fn bodyless_status(st: i32) -> bool { (st >= 100 && st < 200) || st == 204 || st
 /// `stream` is sent as DATA as it is produced; an upgrade stream is not possible over HTTP/2 and is 501).
 /// A request has the context value `protocol` = `h2`. `ctx` is added to the request's context (the TLS
 /// facts the HTTP/1.1 server sets). A handler that traps costs a 500.
-pub fn handler(h: http.Handler, peer: List[u8], ctx: List[http.Header]) -> StreamHandler uses io, clock {
+fn handler(h: http.Handler, peer: List[u8], ctx: List[http.Header]) -> StreamHandler uses io, clock {
     |s: Stream| -> () {
         let hs = match s.headers(time.never()) {
             Ok(x) => x
@@ -2108,7 +2108,7 @@ pub fn handler(h: http.Handler, peer: List[u8], ctx: List[http.Header]) -> Strea
 
 /// `connect`: the request was an extended CONNECT, so a raw `http.Stream` with status 200 runs on the
 /// stream's DATA (reads and writes); the response has no 101 (RFC 8441).
-fn send_response(s: Stream, resp: http.Response, head_only: bool, connect: bool) uses io, clock {
+private fn send_response(s: Stream, resp: http.Response, head_only: bool, connect: bool) uses io, clock {
     let mut hs: List[http.Header] = List.new()
     let code = resp.status.to_string()
     hs.push(http.Header(":status".bytes(), code.bytes()))
@@ -2178,7 +2178,7 @@ fn send_response(s: Stream, resp: http.Response, head_only: bool, connect: bool)
 
 // ---- HTTP/1.1 Upgrade: h2c on a connection a handler took over ----
 
-fn token_in(v: List[u8], want: str) -> bool {
+private fn token_in(v: List[u8], want: str) -> bool {
     for t in http.list_items(v) {
         if http.eq_ci_s(t, want) { return true }
     }
@@ -2188,7 +2188,7 @@ fn token_in(v: List[u8], want: str) -> bool {
 /// Whether a request asks to switch to HTTP/2 over the connection it came on: `Connection: Upgrade` and
 /// `Upgrade: h2c` (what Docker's BuildKit sessions send). No body, so the connection is the
 /// handler's to give away.
-pub fn wants_upgrade(q: http.Request) -> bool {
+fn wants_upgrade(q: http.Request) -> bool {
     let mut up = false
     let mut conn = false
     for f in q.headers {
@@ -2198,7 +2198,7 @@ pub fn wants_upgrade(q: http.Request) -> bool {
     up && conn
 }
 
-fn switching() -> http.Response {
+private fn switching() -> http.Response {
     let mut r = http.response(101)
     r.set_header("Connection", "Upgrade".bytes())
     r.set_header("Upgrade", "h2c".bytes())
@@ -2209,7 +2209,7 @@ fn switching() -> http.Response {
 /// with this side as the server (the client opens the streams): `h` serves each of them. The server calls
 /// `run` on the connection's task after the 101 and closes the connection when it returns. A request that
 /// is not an upgrade to h2c is a 426 with `Upgrade: h2c`.
-pub fn accept_server(q: http.Request, opt: Options, h: StreamHandler) -> http.Response uses io, clock, threads {
+fn accept_server(q: http.Request, opt: Options, h: StreamHandler) -> http.Response uses io, clock, threads {
     if !wants_upgrade(q) {
         let mut r = http.response(426)
         r.set_header("Upgrade", "h2c".bytes())
@@ -2228,7 +2228,7 @@ pub fn accept_server(q: http.Request, opt: Options, h: StreamHandler) -> http.Re
 /// request, and so serves) answers the streams `run` opens on the `Client` it gets. This is the shape
 /// of Docker's `/session`, where the daemon calls back into the CLI over the connection the CLI made.
 /// The connection ends when `run` returns.
-pub fn accept_client(q: http.Request, opt: Options, run: fn(Client)) -> http.Response uses io, clock, threads {
+fn accept_client(q: http.Request, opt: Options, run: fn(Client)) -> http.Response uses io, clock, threads {
     if !wants_upgrade(q) {
         let mut r = http.response(426)
         r.set_header("Upgrade", "h2c".bytes())
@@ -2256,7 +2256,7 @@ pub fn accept_client(q: http.Request, opt: Options, run: fn(Client)) -> http.Res
 /// are closed at once), until `tok` is cancelled; then the connections get GOAWAY and finish their streams. A
 /// connection that does not open with the HTTP/2 preface gets GOAWAY, not an HTTP/1.1 error: for a server that
 /// shares a port with HTTP/1.1 use `server.Config.h2` instead. gRPC servers can use either.
-pub fn serve_listener(ls: i32, opt: Options, max_conns: usize, h: StreamHandler, tok: task.CancellationToken) uses net, io, clock, threads {
+fn serve_listener(ls: i32, opt: Options, max_conns: usize, h: StreamHandler, tok: task.CancellationToken) uses net, io, clock, threads {
     let done: chan.Channel[i64] = chan.unbounded()
     let mut conns: Map[i64, Task[i32]] = Map.new()
     let mut next: i64 = 1

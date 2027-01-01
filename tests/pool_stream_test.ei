@@ -165,16 +165,16 @@ fn cancelled() uses io, net, clock, threads {
     let port = net.local_addr(ls).unwrap().port
     let th = spawn(|| -> i32 {
         let c = stream.accept_by(ls, time.after_ms(20000)).unwrap()
-        let r = fd.read_by(c.fd.fd, 4096, time.after_ms(10000))
-        let z = sock.send_by(c.fd.fd, lit("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nhi\r\n5\r\nhal"), time.after_ms(10000))
+        let r = fd.read_by(c.fd.raw(), 4096, time.after_ms(10000))
+        let z = sock.send_by(c.fd.raw(), lit("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nhi\r\n5\r\nhal"), time.after_ms(10000))
         // the client closes: the read ends
         let mut ended: i32 = 0
-        match fd.read_by(c.fd.fd, 4096, time.after_ms(15000)) {
+        match fd.read_by(c.fd.raw(), 4096, time.after_ms(15000)) {
             Ok(Some(b)) => { if b.len() == 0 { ended = 1 } }
             Ok(None) => {}
             Err(e) => {}
         }
-        let y = fd.close(c.fd.fd)
+        let y = fd.close(c.fd.raw())
         ended
     })
     let c = pool.new()

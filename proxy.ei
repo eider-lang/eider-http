@@ -38,20 +38,20 @@ import std.net
 import http
 
 /// An address range: `ip` is 4 or 16 bytes, the first `bits` bits of which count.
-pub type Cidr = { ip: List[u8], bits: usize }
+type Cidr = { ip: List[u8], bits: usize }
 
 /// Which header the proxies set.
-pub type Source = | XForwardedFor | Forwarded
+type Source = | XForwardedFor | Forwarded
 
 /// The proxies to believe and how much of their header to read.
-pub type Trust = { nets: List[Cidr], unix: bool, source: Source, max_len: usize, max_hops: usize }
+type Trust = { nets: List[Cidr], unix: bool, source: Source, max_len: usize, max_hops: usize }
 
 /// Trusts nothing: `middleware` leaves requests alone.
-pub fn trust_none() -> Trust { Trust(List.new(), false, XForwardedFor, 2048, 16) }
+fn trust_none() -> Trust { Trust(List.new(), false, XForwardedFor, 2048, 16) }
 
-fn digit(c: u8) -> bool { c >= 48 && c <= 57 }
+private fn digit(c: u8) -> bool { c >= 48 && c <= 57 }
 
-fn hexval(c: u8) -> i32 {
+private fn hexval(c: u8) -> i32 {
     if c >= 48 && c <= 57 { return (c - 48) as i32 }
     if c >= 97 && c <= 102 { return (c - 97) as i32 + 10 }
     if c >= 65 && c <= 70 { return (c - 65) as i32 + 10 }
@@ -59,7 +59,7 @@ fn hexval(c: u8) -> i32 {
 }
 
 /// A decimal number of 1 to `maxd` digits without a leading zero (unless it is 0), at most `max`.
-fn dec(s: List[u8], maxd: usize, max: i64) -> Option[i64] {
+private fn dec(s: List[u8], maxd: usize, max: i64) -> Option[i64] {
     if s.len() == 0 || s.len() > maxd { return None }
     if s.len() > 1 && s[0] == 48 { return None }
     let mut v: i64 = 0
@@ -71,7 +71,7 @@ fn dec(s: List[u8], maxd: usize, max: i64) -> Option[i64] {
     Some(v)
 }
 
-fn v4(s: List[u8]) -> Option[List[u8]] {
+private fn v4(s: List[u8]) -> Option[List[u8]] {
     let parts = bytes.split(s, 46)
     if parts.len() != 4 { return None }
     let mut out: List[u8] = List.new()
@@ -85,7 +85,7 @@ fn v4(s: List[u8]) -> Option[List[u8]] {
 }
 
 /// Colon-separated groups (the last may be a dotted IPv4) as bytes; the empty text is no groups.
-fn groups(s: List[u8], last_may_be_v4: bool) -> Option[List[u8]] {
+private fn groups(s: List[u8], last_may_be_v4: bool) -> Option[List[u8]] {
     let mut out: List[u8] = List.new()
     if s.len() == 0 { return Some(out) }
     let parts = bytes.split(s, 58)
@@ -117,7 +117,7 @@ fn groups(s: List[u8], last_may_be_v4: bool) -> Option[List[u8]] {
 /// An IP address literal as 4 bytes (IPv4, and IPv4-mapped IPv6) or 16 bytes (IPv6): dotted
 /// decimal without leading zeros, or IPv6 text (`::` once, an IPv4 tail allowed). No zone ids,
 /// brackets, ports or spaces.
-pub fn parse_ip(s: List[u8]) -> Option[List[u8]] {
+fn parse_ip(s: List[u8]) -> Option[List[u8]] {
     if s.len() == 0 || s.len() > 45 { return None }
     if bytes.find_byte(s, 58, 0).is_none() { return v4(s) }
     // IPv6
@@ -161,7 +161,7 @@ pub fn parse_ip(s: List[u8]) -> Option[List[u8]] {
 }
 
 /// An IPv4-mapped IPv6 address (::ffff:a.b.c.d) as the 4-byte IPv4 address.
-fn mapped(ip: List[u8]) -> List[u8] {
+private fn mapped(ip: List[u8]) -> List[u8] {
     if ip.len() != 16 { return ip }
     for i in 0..10 {
         if ip[i as usize] != 0 { return ip }
@@ -172,7 +172,7 @@ fn mapped(ip: List[u8]) -> List[u8] {
 
 /// "10.0.0.0/8", "fd00::/8", or one host ("192.168.1.5", "::1"). A range of every address
 /// (/0) is refused.
-pub fn parse_cidr(s: str) -> Result[Cidr, String] {
+fn parse_cidr(s: str) -> Result[Cidr, String] {
     let t = sys.lit(s)
     let mut addr = t.copy()
     let mut bits: Option[i64] = None
@@ -204,7 +204,7 @@ pub fn parse_cidr(s: str) -> Result[Cidr, String] {
 }
 
 /// Whether `ip` (4 or 16 bytes) is inside `c`.
-pub fn contains(c: Cidr, ip: List[u8]) -> bool {
+fn contains(c: Cidr, ip: List[u8]) -> bool {
     if ip.len() != c.ip.len() { return false }
     let mut left = c.bits.copy()
     let mut i: usize = 0
@@ -263,13 +263,13 @@ impl Trust {
 }
 
 /// An address and port as text, as `Request.peer` holds it.
-pub fn addr_text(ip: List[u8], port: i32) -> List[u8] {
+fn addr_text(ip: List[u8], port: i32) -> List[u8] {
     if ip.len() == 4 { return net.text(net.ipv4(ip[0], ip[1], ip[2], ip[3], port)) }
     net.text(net.ipv6(ip, port))
 }
 
 /// An address without a port: "1.2.3.4", "[2001:db8:0:0:0:0:0:1]" (net.text's spelling).
-pub fn ip_text(ip: List[u8]) -> List[u8] {
+fn ip_text(ip: List[u8]) -> List[u8] {
     let t = addr_text(ip, 0)
     match bytes.rfind_byte(t, 58) {
         Some(i) => bytes.slice(t, 0, i)
@@ -279,7 +279,7 @@ pub fn ip_text(ip: List[u8]) -> List[u8] {
 
 /// An address with an optional port: "1.2.3.4", "1.2.3.4:80", "::1", "[::1]", "[::1]:80".
 /// None for anything else.
-pub fn parse_node(s: List[u8]) -> Option[(List[u8], i32)] {
+fn parse_node(s: List[u8]) -> Option[(List[u8], i32)] {
     if s.len() == 0 || s.len() > 64 { return None }
     if s[0] == 91 {
         let close = match bytes.find_byte(s, 93, 0) {
@@ -326,7 +326,7 @@ pub fn parse_node(s: List[u8]) -> Option[(List[u8], i32)] {
 
 /// The IP of a `Request.peer` ("1.2.3.4:5", "[::1]:5") as bytes; None for a unix peer or text
 /// that is not an address.
-pub fn peer_ip(peer: List[u8]) -> Option[List[u8]] {
+fn peer_ip(peer: List[u8]) -> Option[List[u8]] {
     match parse_node(peer) {
         Some((ip, port)) => Some(ip)
         None => None
@@ -335,7 +335,7 @@ pub fn peer_ip(peer: List[u8]) -> Option[List[u8]] {
 
 /// All the header lines called `name` as one comma-separated value, in order; None when there
 /// is none or the whole is longer than `max`.
-fn joined(hs: List[http.Header], name: str, max: usize) -> Option[List[u8]] {
+private fn joined(hs: List[http.Header], name: str, max: usize) -> Option[List[u8]] {
     let want = sys.lit(name)
     let mut out: List[u8] = List.new()
     let mut any = false
@@ -353,7 +353,7 @@ fn joined(hs: List[http.Header], name: str, max: usize) -> Option[List[u8]] {
 
 /// The elements of a `Forwarded` value (`for=...;proto=...`, comma separated), quotes
 /// respected: None on an unterminated quote.
-fn split_quoted(v: List[u8], sep: u8) -> Option[List[List[u8]]] {
+private fn split_quoted(v: List[u8], sep: u8) -> Option[List[List[u8]]] {
     let mut out: List[List[u8]] = List.new()
     let mut cur: List[u8] = List.new()
     let mut quoted = false
@@ -378,7 +378,7 @@ fn split_quoted(v: List[u8], sep: u8) -> Option[List[List[u8]]] {
 }
 
 /// The `for` value of one `Forwarded` element: unquoted, None when absent, repeated or malformed.
-fn for_value(elem: List[u8]) -> Option[List[u8]] {
+private fn for_value(elem: List[u8]) -> Option[List[u8]] {
     let pairs = match split_quoted(elem, 59) {
         Some(p) => p
         None => { return None }
@@ -424,7 +424,7 @@ fn for_value(elem: List[u8]) -> Option[List[u8]] {
 /// The client behind the proxies of `peer` according to the header, or None to leave `peer`
 /// alone (untrusted peer, no header, or a header that is too long, too many hops or malformed
 /// where the walk reads it). See the module comment for the walk.
-pub fn client_of(trust: Trust, hs: List[http.Header], peer: List[u8]) -> Option[(List[u8], i32)] {
+fn client_of(trust: Trust, hs: List[http.Header], peer: List[u8]) -> Option[(List[u8], i32)] {
     if trust.nets.len() == 0 && !trust.unix { return None }
     let from = match parse_node(peer) {
         Some((ip, port)) => ip
@@ -487,7 +487,7 @@ pub fn client_of(trust: Trust, hs: List[http.Header], peer: List[u8]) -> Option[
 
 /// `req` with the client behind `trust`'s proxies as its `peer` (see the module comment); the
 /// connection's own address goes to the context as `proxy_peer`. Other requests are unchanged.
-pub fn resolve(trust: Trust, req: http.Request) -> http.Request {
+fn resolve(trust: Trust, req: http.Request) -> http.Request {
     match client_of(trust, req.headers, req.peer) {
         Some((ip, port)) => {
             let mut r = req.copy()
@@ -500,6 +500,6 @@ pub fn resolve(trust: Trust, req: http.Request) -> http.Request {
 }
 
 /// Gives the handler the real client address (see the module comment).
-pub fn middleware(trust: Trust, h: http.Handler) -> http.Handler {
+fn middleware(trust: Trust, h: http.Handler) -> http.Handler {
     |req: http.Request| -> http.Response { h(resolve(trust, req)) }
 }

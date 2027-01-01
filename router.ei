@@ -17,23 +17,23 @@ import core.sys
 import std.bytes
 import http
 
-const LIT: i32 = 0
-const PARAM: i32 = 1
-const REST: i32 = 2
+private const LIT: i32 = 0
+private const PARAM: i32 = 1
+private const REST: i32 = 2
 
-type Seg = { kind: i32, text: List[u8] }
+private type Seg = { kind: i32, text: List[u8] }
 
-type Route = { method: List[u8], segs: List[Seg], text: List[u8], h: http.Handler, plan: http.Plan }
+private type Route = { method: List[u8], segs: List[Seg], text: List[u8], h: http.Handler, plan: http.Plan }
 
-pub type Router = { routes: List[Route], not_found: http.Handler }
+type Router = { routes: List[Route], not_found: http.Handler }
 
-pub fn new() -> Router {
+fn new() -> Router {
     Router(List.new(), |r: http.Request| -> http.Response { http.error_response(404) })
 }
 
 /// The segments of a pattern; panics on a malformed one (a programming error, found the
 /// first time the program starts).
-fn pattern(s: List[u8]) -> List[Seg] {
+private fn pattern(s: List[u8]) -> List[Seg] {
     if s.len() == 0 || s[0] != 47 { panic("router: a pattern starts with /") }
     let parts = bytes.split(bytes.slice(s, 1, s.len()), 47)
     let mut out: List[Seg] = List.new()
@@ -53,13 +53,13 @@ fn pattern(s: List[u8]) -> List[Seg] {
 }
 
 /// A route, with its pattern's text made once (every request that matches it sets it as `route`).
-fn route_of(method: List[u8], pat: List[u8], h: http.Handler, plan: http.Plan) -> Route {
+private fn route_of(method: List[u8], pat: List[u8], h: http.Handler, plan: http.Plan) -> Route {
     let segs = pattern(pat)
     Route(method, segs, pattern_text(segs), h, plan)
 }
 
 /// A pattern as it was written (`/todos/:id`), from its segments.
-fn pattern_text(segs: List[Seg]) -> List[u8] {
+private fn pattern_text(segs: List[Seg]) -> List[u8] {
     let mut out: List[u8] = List.new()
     for s in segs {
         out.push(47)
@@ -73,7 +73,7 @@ fn pattern_text(segs: List[Seg]) -> List[u8] {
 
 /// The decoded segments of a request path; None when it isn't an absolute path or has a
 /// malformed escape.
-fn segments(path: List[u8]) -> Option[List[List[u8]]] {
+private fn segments(path: List[u8]) -> Option[List[List[u8]]] {
     if path.len() == 0 || path[0] != 47 { return None }
     let mut out: List[List[u8]] = List.new()
     for raw in bytes.split(bytes.slice(path, 1, path.len()), 47) {
@@ -83,7 +83,7 @@ fn segments(path: List[u8]) -> Option[List[List[u8]]] {
 }
 
 /// The parameters if `segs` matches `path`.
-fn match_route(segs: List[Seg], path: List[List[u8]]) -> Option[List[http.Header]] {
+private fn match_route(segs: List[Seg], path: List[List[u8]]) -> Option[List[http.Header]] {
     let mut ps: List[http.Header] = List.new()
     for i in 0..segs.len() {
         let s = segs[i]
@@ -110,7 +110,7 @@ fn match_route(segs: List[Seg], path: List[List[u8]]) -> Option[List[http.Header
 }
 
 /// Whether route `a` is more specific than route `b` (see the module comment).
-fn more_specific(a: List[Seg], b: List[Seg]) -> bool {
+private fn more_specific(a: List[Seg], b: List[Seg]) -> bool {
     let mut i: usize = 0
     while i < a.len() && i < b.len() {
         if a[i].kind != b[i].kind { return a[i].kind < b[i].kind }
@@ -293,6 +293,6 @@ impl Router {
 }
 
 /// The router as a handler (for `server.serve`).
-pub fn handler(r: Router) -> http.Handler {
+fn handler(r: Router) -> http.Handler {
     |req: http.Request| -> http.Response { r.handle(req) }
 }

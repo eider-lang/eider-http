@@ -17,32 +17,32 @@ import json
 import http
 
 /// The media type of a problem.
-pub const MEDIA: str = "application/problem+json"
+const MEDIA: str = "application/problem+json"
 
 /// One wrong part of a request: `location` is "body", "path", "query" or "header"; `name` is
 /// a JSON pointer into the body ("#/items/0/title") or the parameter's name.
-pub type FieldError = { location: List[u8], name: List[u8], detail: List[u8] }
+type FieldError = { location: List[u8], name: List[u8], detail: List[u8] }
 
 /// An API error (see the module comment). `type_uri` empty means "about:blank".
-pub type ApiError = { status: i32, type_uri: List[u8], title: List[u8], detail: List[u8], errors: List[FieldError] }
+type ApiError = { status: i32, type_uri: List[u8], title: List[u8], detail: List[u8], errors: List[FieldError] }
 
 /// An error with the status's reason phrase as its title and `detail`.
-pub fn new(status: i32, detail: str) -> ApiError { with_detail(status, sys.lit(detail)) }
+fn new(status: i32, detail: str) -> ApiError { with_detail(status, sys.lit(detail)) }
 
 /// `new` with a computed detail.
-pub fn with_detail(status: i32, detail: List[u8]) -> ApiError {
+fn with_detail(status: i32, detail: List[u8]) -> ApiError {
     let mut title = http.reason(status)
     if title.len() == 0 { title = sys.lit("Error") }
     ApiError(status, List.new(), title, detail, List.new())
 }
 
-pub fn bad_request(detail: str) -> ApiError { new(400, detail) }
-pub fn unauthorized(detail: str) -> ApiError { new(401, detail) }
-pub fn forbidden(detail: str) -> ApiError { new(403, detail) }
-pub fn not_found(detail: str) -> ApiError { new(404, detail) }
-pub fn conflict(detail: str) -> ApiError { new(409, detail) }
-pub fn unprocessable(detail: str) -> ApiError { new(422, detail) }
-pub fn internal(detail: str) -> ApiError { new(500, detail) }
+fn bad_request(detail: str) -> ApiError { new(400, detail) }
+fn unauthorized(detail: str) -> ApiError { new(401, detail) }
+fn forbidden(detail: str) -> ApiError { new(403, detail) }
+fn not_found(detail: str) -> ApiError { new(404, detail) }
+fn conflict(detail: str) -> ApiError { new(409, detail) }
+fn unprocessable(detail: str) -> ApiError { new(422, detail) }
+fn internal(detail: str) -> ApiError { new(500, detail) }
 
 impl ApiError {
     /// With a `type` URI (a page that documents this kind of error) and its own title.
@@ -109,7 +109,7 @@ impl ApiError {
 
 /// A JSON pointer (RFC 6901) as a URI fragment: "#" then each token after "/", with `~` as
 /// `~0` and `/` as `~1`.
-pub fn pointer(tokens: List[List[u8]]) -> List[u8] {
+fn pointer(tokens: List[List[u8]]) -> List[u8] {
     let mut out = sys.lit("#")
     for t in tokens {
         out.push(47)

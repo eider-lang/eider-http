@@ -1,4 +1,4 @@
-// http/hpack against libnghttp2 (tests/hpack_oracle.c, tests/hpack_interop.sh). Reads stdin, writes stdout:
+// http/hpack against libnghttp2 (tests/hpack_reference.c, tests/hpack_interop.sh). Reads stdin, writes stdout:
 //   decode: one hex line per header block -> the fields, "hex(name) hex(value)" per line, "--" after a block
 //   encode: those fields -> one hex line per block (the encoding http/hpack chose)
 // The decoder and the encoder keep their dynamic tables across blocks, as a connection does.

@@ -37,20 +37,20 @@ import http.proxy
 /// What `mount` adds. `enabled`: false adds nothing. `remote`: whether peers other than the
 /// local host (127.0.0.1, ::1, or a request that didn't come from a socket) may use them.
 /// `max_seconds`: the longest recording. `busy` is shared by every copy.
-pub type Options = { enabled: bool, remote: bool, max_seconds: i64, busy: atomic.Atomic }
+type Options = { enabled: bool, remote: bool, max_seconds: i64, busy: atomic.Atomic }
 
 /// Everything off (see the module comment); set `enabled` to have the endpoints.
-pub fn options() -> Options { Options(false, false, 60, atomic.new(0)) }
+fn options() -> Options { Options(false, false, 60, atomic.new(0)) }
 
 /// `h` with every request under the label `method`.
-pub fn labels(h: http.Handler) -> http.Handler {
+fn labels(h: http.Handler) -> http.Handler {
     |req: http.Request| -> http.Response {
         profile.with_label_bytes(sys.lit("method"), req.method, || -> http.Response { h(req) })
     }
 }
 
 /// One route's handler under the labels `method` and `route`.
-fn route_labels(method: List[u8], pattern: List[u8], h: http.Handler) -> http.Handler {
+private fn route_labels(method: List[u8], pattern: List[u8], h: http.Handler) -> http.Handler {
     |req: http.Request| -> http.Response {
         profile.with_label_bytes(sys.lit("method"), method, || -> http.Response {
             profile.with_label_bytes(sys.lit("route"), pattern, || -> http.Response { h(req) })
@@ -59,7 +59,7 @@ fn route_labels(method: List[u8], pattern: List[u8], h: http.Handler) -> http.Ha
 }
 
 /// Every route of `r` under its labels (see the module comment).
-pub fn label_routes(inout r: router.Router) {
+fn label_routes(inout r: router.Router) {
     r.wrap_routes(|m: List[u8], p: List[u8], h: http.Handler| -> http.Handler { route_labels(m, p, h) })
 }
 
@@ -68,7 +68,7 @@ pub fn label_routes(inout r: router.Router) {
 /// address ("127.evil.example:80") is not local. Behind a proxy on this host `peer` is the proxy
 /// unless `proxy.middleware` put the client there: use it, or keep `remote` false and the
 /// endpoints behind `middleware.bearer`, or every visitor looks local.
-pub fn is_local(peer: List[u8]) -> bool {
+fn is_local(peer: List[u8]) -> bool {
     if peer.len() == 0 { return true }
     match proxy.peer_ip(peer) {
         Some(ip) => {
@@ -81,20 +81,20 @@ pub fn is_local(peer: List[u8]) -> bool {
     }
 }
 
-fn refusal(o: Options, req: http.Request) -> Option[http.Response] {
+private fn refusal(o: Options, req: http.Request) -> Option[http.Response] {
     if !profile.enabled() { return Some(http.text(501, "the program was not built with --profile\n")) }
     if !o.remote && !is_local(req.peer) { return Some(http.text(403, "profiling is only for the local host\n")) }
     None
 }
 
-fn profile_response(data: List[u8]) -> http.Response {
+private fn profile_response(data: List[u8]) -> http.Response {
     let mut r = http.respond(200, "application/x-eider-profile", data)
     r.set_header("Cache-Control", sys.lit("no-store"))
     r
 }
 
 /// GET /debug/profile?seconds=N (see the module comment).
-pub fn profile_handler(o: Options) -> http.Handler uses fs, io, clock {
+fn profile_handler(o: Options) -> http.Handler uses fs, io, clock {
     |req: http.Request| -> http.Response {
         match refusal(o, req) {
             Some(r) => { return r }
@@ -129,7 +129,7 @@ pub fn profile_handler(o: Options) -> http.Handler uses fs, io, clock {
 }
 
 /// GET /debug/heap (see the module comment).
-pub fn heap_handler(o: Options) -> http.Handler uses fs, io, clock {
+fn heap_handler(o: Options) -> http.Handler uses fs, io, clock {
     |req: http.Request| -> http.Response {
         match refusal(o, req) {
             Some(r) => { return r }
@@ -143,7 +143,7 @@ pub fn heap_handler(o: Options) -> http.Handler uses fs, io, clock {
 }
 
 /// Adds GET /debug/profile and GET /debug/heap to `r` when `o.enabled`; nothing otherwise.
-pub fn mount(inout r: router.Router, o: Options) uses fs, io, clock {
+fn mount(inout r: router.Router, o: Options) uses fs, io, clock {
     if !o.enabled { return }
     r.get("/debug/profile", profile_handler(o))
     r.get("/debug/heap", heap_handler(o))

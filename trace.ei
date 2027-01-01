@@ -42,10 +42,10 @@ import std.time
 import http
 
 /// What gets finished spans.
-pub type Sink = fn(Span)
+type Sink = fn(Span)
 
 /// A finished request span.
-pub type Span = {
+type Span = {
     trace_id: List[u8],
     span_id: List[u8],
     parent_id: List[u8],
@@ -58,22 +58,22 @@ pub type Span = {
 }
 
 /// A caller's trace context.
-pub type Parent = { trace_id: List[u8], span_id: List[u8], sampled: bool }
+type Parent = { trace_id: List[u8], span_id: List[u8], sampled: bool }
 
-fn hexval(c: u8) -> i32 {
+private fn hexval(c: u8) -> i32 {
     if c >= 48 && c <= 57 { return (c - 48) as i32 }
     if c >= 97 && c <= 102 { return (c - 87) as i32 }
     -1
 }
 
-fn all_hex(b: List[u8]) -> bool {
+private fn all_hex(b: List[u8]) -> bool {
     for c in b {
         if hexval(c) < 0 { return false }
     }
     true
 }
 
-fn all_zero(b: List[u8]) -> bool {
+private fn all_zero(b: List[u8]) -> bool {
     for c in b {
         if c != 48 { return false }
     }
@@ -83,7 +83,7 @@ fn all_zero(b: List[u8]) -> bool {
 /// A `traceparent` value: `version-trace_id-parent_id-flags` with a 2-hex version other than
 /// `ff`, a 32-hex trace id and a 16-hex parent id (lowercase, not all zeros) and 2-hex flags;
 /// version 00 has exactly these four fields, a later version may add more after a `-`.
-pub fn parse(v: List[u8]) -> Option[Parent] {
+fn parse(v: List[u8]) -> Option[Parent] {
     if v.len() < 55 { return None }
     let version = bytes.slice(v, 0, 2)
     let trace_id = bytes.slice(v, 3, 35)
@@ -103,7 +103,7 @@ pub fn parse(v: List[u8]) -> Option[Parent] {
 }
 
 /// The `traceparent` value for a span.
-pub fn format(trace_id: List[u8], span_id: List[u8], sampled: bool) -> List[u8] {
+fn format(trace_id: List[u8], span_id: List[u8], sampled: bool) -> List[u8] {
     let mut o = sys.lit("00-")
     bytes.append(inout o, trace_id)
     o.push(45)
@@ -114,18 +114,18 @@ pub fn format(trace_id: List[u8], span_id: List[u8], sampled: bool) -> List[u8] 
 }
 
 /// Where ids come from.
-type Source = | Os | Seeded(counter: atomic.Atomic, seed: i64)
+private type Source = | Os | Seeded(counter: atomic.Atomic, seed: i64)
 
 /// Starts traces and spans and sends finished spans to `sink`. Copies share their counter.
-pub type Tracer = { src: Source, sink: Sink, sample: bool }
+type Tracer = { src: Source, sink: Sink, sample: bool }
 
 /// A tracer with OS-random ids; `sink` gets every finished sampled span.
-pub fn tracer(sink: Sink) -> Tracer { Tracer(Os, sink, true) }
+fn tracer(sink: Sink) -> Tracer { Tracer(Os, sink, true) }
 
 /// A tracer whose ids come from `seed` and a counter (reproducible: for tests).
-pub fn seeded(seed: i64, sink: Sink) -> Tracer { Tracer(Seeded(atomic.new(0), seed), sink, true) }
+fn seeded(seed: i64, sink: Sink) -> Tracer { Tracer(Seeded(atomic.new(0), seed), sink, true) }
 
-fn mix(x: u64) -> u64 {
+private fn mix(x: u64) -> u64 {
     // splitmix64 finalizer
     let mut z = x +% 11400714819323198485
     z = (z ^ (z >> 30)) *% 13787848793156543929
@@ -133,7 +133,7 @@ fn mix(x: u64) -> u64 {
     z ^ (z >> 31)
 }
 
-fn u64_bytes(v: u64) -> List[u8] {
+private fn u64_bytes(v: u64) -> List[u8] {
     let mut o: List[u8] = List.new()
     let mut k: i64 = 7
     while k >= 0 {
@@ -205,7 +205,7 @@ impl Tracer {
     }
 }
 
-fn route_name(method: List[u8], resp: http.Response) -> List[u8] {
+private fn route_name(method: List[u8], resp: http.Response) -> List[u8] {
     let mut n = method.copy()
     n.push(32)
     bytes.append(inout n, resp.get_ctx("route").unwrap_or(sys.lit("unmatched")))
@@ -213,7 +213,7 @@ fn route_name(method: List[u8], resp: http.Response) -> List[u8] {
 }
 
 /// Traces every request `h` answers (see the module comment).
-pub fn wrap(t: Tracer, h: http.Handler) -> http.Handler uses io, clock {
+fn wrap(t: Tracer, h: http.Handler) -> http.Handler uses io, clock {
     |req: http.Request| -> http.Response {
         let mut parent_id: List[u8] = List.new()
         let mut trace_id: List[u8] = List.new()
@@ -267,14 +267,14 @@ pub fn wrap(t: Tracer, h: http.Handler) -> http.Handler uses io, clock {
 /// A sink that writes each span as a `logging` record (`msg` "span", level info): trace_id,
 /// span_id, parent_id (when there is one), name, status, duration_us and start (RFC 3339 is
 /// the record's own `time`, the span's end).
-pub fn log_sink(lg: logging.Logger) -> Sink uses io, clock {
+fn log_sink(lg: logging.Logger) -> Sink uses io, clock {
     |s: Span| -> () {
         lg.info("span", span_fields(s))
     }
 }
 
 /// The typed fields of a span's log record.
-pub fn span_fields(s: Span) -> logging.Fields {
+fn span_fields(s: Span) -> logging.Fields {
     let mut f = logging.fields()
     f = f.text("trace_id", sys.to_string(s.trace_id))
     f = f.text("span_id", sys.to_string(s.span_id))
@@ -287,7 +287,7 @@ pub fn span_fields(s: Span) -> logging.Fields {
 
 /// A sink that appends finished spans to a list held in a Lock (for tests and for exporters
 /// that read them in batches).
-pub fn collect(out: sync.Lock[List[Span]]) -> Sink {
+fn collect(out: sync.Lock[List[Span]]) -> Sink {
     |s: Span| -> () {
         out.modify(|inout v: List[Span]| -> () { v.push(s) })
     }

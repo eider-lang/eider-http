@@ -32,17 +32,17 @@ import std.bytes
 import std.time
 import http
 
-const HEAD: i32 = 0
-const LENGTH: i32 = 1
-const CHUNK_SIZE: i32 = 2
-const CHUNK_DATA: i32 = 3
-const CHUNK_END: i32 = 4
-const TRAILER: i32 = 5
-const UNTIL_EOF: i32 = 6
-const FAILED: i32 = 7
+private const HEAD: i32 = 0
+private const LENGTH: i32 = 1
+private const CHUNK_SIZE: i32 = 2
+private const CHUNK_DATA: i32 = 3
+private const CHUNK_END: i32 = 4
+private const TRAILER: i32 = 5
+private const UNTIL_EOF: i32 = 6
+private const FAILED: i32 = 7
 
 /// A parsed message: a request (`method`, `target`) or a response (`status`).
-pub type Msg = {
+type Msg = {
     method: List[u8],
     target: List[u8],
     status: i32,
@@ -58,12 +58,12 @@ pub type Msg = {
 /// - `Done(m)`: one complete message.
 /// - `Bad(status, why)`: the input is not acceptable HTTP; `status` is the response a
 ///   server should send (400, 413, 414, 431, 501, 505).
-pub type Step = | More | Done(m: Msg) | Bad(status: i32, why: List[u8])
+type Step = | More | Done(m: Msg) | Bad(status: i32, why: List[u8])
 
 /// What `body_next` found.
-pub type Body = | Data(b: List[u8]) | End | Wait | Broken(status: i32, why: List[u8])
+type Body = | Data(b: List[u8]) | End | Wait | Broken(status: i32, why: List[u8])
 
-pub type Parser = {
+type Parser = {
     response: bool,
     lim: http.Limits,
     buf: List[u8],
@@ -88,27 +88,27 @@ pub type Parser = {
     chunk: List[u8],
 }
 
-fn empty_msg() -> Msg { Msg(List.new(), List.new(), 0, 11, List.new(), List.new(), true, false) }
+private fn empty_msg() -> Msg { Msg(List.new(), List.new(), 0, 11, List.new(), List.new(), true, false) }
 
-fn make(response: bool, lim: http.Limits) -> Parser {
+private fn make(response: bool, lim: http.Limits) -> Parser {
     Parser(response, lim, List.new(), 0, 0, 0, 0, 0, HEAD, empty_msg(), 0, false, false, 0, 0, List.new(), no_plan, lim.max_body, 0, false, false, List.new())
 }
 
-fn no_plan(method: List[u8], path: List[u8]) -> http.Plan { http.Plan(0, false) }
+private fn no_plan(method: List[u8], path: List[u8]) -> http.Plan { http.Plan(0, false) }
 
 /// A parser for requests (a server's).
-pub fn requests(lim: http.Limits) -> Parser { make(false, lim) }
+fn requests(lim: http.Limits) -> Parser { make(false, lim) }
 
 /// A parser for responses (a client's).
-pub fn responses(lim: http.Limits) -> Parser { make(true, lim) }
+fn responses(lim: http.Limits) -> Parser { make(true, lim) }
 
 /// The request a message is (path and query split from the target).
-pub fn to_request(m: Msg) -> http.Request {
+fn to_request(m: Msg) -> http.Request {
     let (p, q) = http.split_target(m.target)
     http.Request(m.method, m.target, p, q, m.version, m.headers, m.body, List.new(), m.keep_alive, List.new(), time.never(), List.new(), None)
 }
 
-pub fn to_response(m: Msg) -> http.Response { http.Response(m.status, m.headers, m.body, m.version, m.keep_alive, List.new(), None) }
+fn to_response(m: Msg) -> http.Response { http.Response(m.status, m.headers, m.body, m.version, m.keep_alive, List.new(), None) }
 
 impl Parser {
     /// Adds bytes that arrived.
@@ -220,14 +220,14 @@ impl Parser {
     }
 }
 
-fn fail(inout p: Parser, status: i32, why: str) -> Step {
+private fn fail(inout p: Parser, status: i32, why: str) -> Step {
     p.phase = FAILED
     p.bad_status = status
     p.bad_why = sys.lit(why)
     Bad(status, p.bad_why)
 }
 
-fn finish(inout p: Parser) -> Step {
+private fn finish(inout p: Parser) -> Step {
     let m = p.m.copy()
     p.m = empty_msg()
     p.phase = HEAD
@@ -245,7 +245,7 @@ fn finish(inout p: Parser) -> Step {
     Done(m)
 }
 
-fn advance(inout p: Parser) -> Step {
+private fn advance(inout p: Parser) -> Step {
     while true {
         let ph = p.phase
         if ph == FAILED { return Bad(p.bad_status, p.bad_why) }
@@ -308,7 +308,7 @@ fn advance(inout p: Parser) -> Step {
 
 /// The end of the line starting at `p.pos`: Ok(Some(index of its LF)), Ok(None) when not
 /// complete yet, Err(why) for a bare CR or LF. Used for chunk and trailer lines.
-fn line_end(p: Parser) -> Result[Option[usize], str] {
+private fn line_end(p: Parser) -> Result[Option[usize], str] {
     let mut i = p.pos.copy()
     while i < p.buf.len() {
         let c = p.buf[i]
@@ -323,7 +323,7 @@ fn line_end(p: Parser) -> Result[Option[usize], str] {
     Ok(None)
 }
 
-fn chunk_line(inout p: Parser) -> Option[Step] {
+private fn chunk_line(inout p: Parser) -> Option[Step] {
     let end = match line_end(p) {
         Ok(Some(e)) => e
         Ok(None) => { return Some(More) }
@@ -363,7 +363,7 @@ fn chunk_line(inout p: Parser) -> Option[Step] {
     None
 }
 
-fn trailer_line(inout p: Parser) -> Option[Step] {
+private fn trailer_line(inout p: Parser) -> Option[Step] {
     let end = match line_end(p) {
         Ok(Some(e)) => e
         Ok(None) => { return Some(More) }
@@ -384,7 +384,7 @@ fn trailer_line(inout p: Parser) -> Option[Step] {
     None
 }
 
-fn hexval(c: u8) -> i32 {
+private fn hexval(c: u8) -> i32 {
     if c >= 48 && c <= 57 { return (c - 48) as i32 }
     if c >= 97 && c <= 102 { return (c - 87) as i32 }
     if c >= 65 && c <= 70 { return (c - 55) as i32 }
@@ -394,7 +394,7 @@ fn hexval(c: u8) -> i32 {
 /// Looks at the head bytes that arrived since the last call: Some(step) to return (More,
 /// Bad, or Done for a message without a body), None when the head is complete and a body
 /// phase was entered.
-fn scan_head(inout p: Parser) -> Option[Step] {
+private fn scan_head(inout p: Parser) -> Option[Step] {
     while p.scan < p.buf.len() {
         let i = p.scan.copy()
         let c = p.buf[i]
@@ -431,7 +431,7 @@ fn scan_head(inout p: Parser) -> Option[Step] {
 
 /// The head is buf[pos..=end] (end is the LF of its empty line): parse it and choose the
 /// framing.
-fn head_done(inout p: Parser, end: usize) -> Option[Step] {
+private fn head_done(inout p: Parser, end: usize) -> Option[Step] {
     // buf[pos..end-1) is the head's lines, each ended by CR LF: the first is the start line, the
     // rest are fields, each parsed in place (no list of lines)
     let mut first = true
@@ -469,7 +469,7 @@ fn head_done(inout p: Parser, end: usize) -> Option[Step] {
 
 /// The field in buf[s..e) (no CR LF): `name: value`, name lowercased, value without surrounding
 /// whitespace; the same checks as `field`, made in place.
-fn field_at(buf: List[u8], s: usize, e: usize) -> Result[http.Header, str] {
+private fn field_at(buf: List[u8], s: usize, e: usize) -> Result[http.Header, str] {
     if buf[s] == 32 || buf[s] == 9 { return Err("obsolete line folding") }
     let mut colon = s.copy()
     while colon < e && buf[colon] != 58 { colon += 1 }
@@ -496,7 +496,7 @@ fn field_at(buf: List[u8], s: usize, e: usize) -> Result[http.Header, str] {
 }
 
 /// `name: value` (name lowercased, value without surrounding whitespace).
-fn field(line: List[u8]) -> Result[http.Header, str] {
+private fn field(line: List[u8]) -> Result[http.Header, str] {
     if line[0] == 32 || line[0] == 9 { return Err("obsolete line folding") }
     let colon = match bytes.find_byte(line, 58, 0) {
         Some(c) => c
@@ -510,7 +510,7 @@ fn field(line: List[u8]) -> Result[http.Header, str] {
 }
 
 /// 11 for "HTTP/1.1", 10 for "HTTP/1.0", 0 for another "HTTP/d.d", -1 for anything else.
-fn version(v: List[u8]) -> i32 {
+private fn version(v: List[u8]) -> i32 {
     if v.len() != 8 || v[0] != 72 || v[1] != 84 || v[2] != 84 || v[3] != 80 || v[4] != 47 || v[6] != 46 { return -1 }
     if !bytes.is_digit(v[5]) || !bytes.is_digit(v[7]) { return -1 }
     if v[5] == 49 && v[7] == 49 { return 11 }
@@ -518,7 +518,7 @@ fn version(v: List[u8]) -> i32 {
     0
 }
 
-fn request_line(inout p: Parser, line: List[u8]) -> Option[Step] {
+private fn request_line(inout p: Parser, line: List[u8]) -> Option[Step] {
     let sp1 = match bytes.find_byte(line, 32, 0) {
         Some(x) => x
         None => { return Some(fail(inout p, 400, "invalid request line")) }
@@ -543,7 +543,7 @@ fn request_line(inout p: Parser, line: List[u8]) -> Option[Step] {
     None
 }
 
-fn status_line(inout p: Parser, line: List[u8]) -> Option[Step] {
+private fn status_line(inout p: Parser, line: List[u8]) -> Option[Step] {
     // HTTP-version SP 3DIGIT SP reason-phrase (the SP and reason may be missing)
     if line.len() < 12 || line[8] != 32 { return Some(fail(inout p, 400, "invalid status line")) }
     let v = version(bytes.slice(line, 0, 8))
@@ -567,11 +567,11 @@ fn status_line(inout p: Parser, line: List[u8]) -> Option[Step] {
 }
 
 /// The codings http/compress decodes (gzip, x-gzip, deflate, zstd).
-fn known_coding(c: List[u8]) -> bool {
+private fn known_coding(c: List[u8]) -> bool {
     http.eq_ci_s(c, "gzip") || http.eq_ci_s(c, "x-gzip") || http.eq_ci_s(c, "deflate") || http.eq_ci_s(c, "zstd")
 }
 
-fn framing(inout p: Parser) -> Option[Step] {
+private fn framing(inout p: Parser) -> Option[Step] {
     let hs = p.m.headers
     let te_n = http.count_s(hs, "transfer-encoding")
     let cl_n = http.count_s(hs, "content-length")
@@ -646,7 +646,7 @@ fn framing(inout p: Parser) -> Option[Step] {
 }
 
 /// A streamed message's head is reported now, its body to follow (see `Parser.set_plan`).
-fn stream_head(inout p: Parser) -> Option[Step] {
+private fn stream_head(inout p: Parser) -> Option[Step] {
     if !p.streaming { return None }
     p.in_stream = true
     let mut h = p.m.copy()
@@ -654,7 +654,7 @@ fn stream_head(inout p: Parser) -> Option[Step] {
     Some(Done(h))
 }
 
-fn expect(inout p: Parser) {
+private fn expect(inout p: Parser) {
     if !p.response && p.m.version == 11 && http.has_token_s(p.m.headers, "expect", "100-continue") {
         p.continue_wanted = p.pos >= p.buf.len()
     }

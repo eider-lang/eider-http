@@ -44,26 +44,26 @@ import compression
 /// `decode` is None unless `with_decoding` was called (below). `connector` is None for plain HTTP; over
 /// https it runs the TLS handshake on each new socket and `sec` is the session of the connection
 /// that is up.
-pub type Conn = { fd: i32, addr: net.Addr, host: List[u8], lim: http.Limits, parser: parse.Parser, open: bool, name: List[u8], port: i32, decode: Option[compression.Limits], connector: Option[transport.Connector], sec: Option[transport.Secure] }
+type Conn = { fd: i32, addr: net.Addr, host: List[u8], lim: http.Limits, parser: parse.Parser, open: bool, name: List[u8], port: i32, decode: Option[compression.Limits], connector: Option[transport.Connector], sec: Option[transport.Secure] }
 
 /// Connects to `a` before `dl` (non-blocking connect, then a wait for it).
-pub fn connect(a: net.Addr, dl: time.Deadline) -> Result[Conn, ioerror.Error] uses net, io, clock {
+fn connect(a: net.Addr, dl: time.Deadline) -> Result[Conn, ioerror.Error] uses net, io, clock {
     connect_with(a, http.limits(), dl)
 }
 
 /// `connect`, with limits on the responses it will read.
-pub fn connect_with(a: net.Addr, lim: http.Limits, dl: time.Deadline) -> Result[Conn, ioerror.Error] uses net, io, clock {
+fn connect_with(a: net.Addr, lim: http.Limits, dl: time.Deadline) -> Result[Conn, ioerror.Error] uses net, io, clock {
     let s = dial(a, None, dl)?
     Ok(Conn(s, a, net.text(a), lim, parse.responses(lim), true, List.new(), 0, None, None, None))
 }
 
 // why a send stopped short
-fn unsent(dl: time.Deadline) -> ioerror.Error uses clock {
+private fn unsent(dl: time.Deadline) -> ioerror.Error uses clock {
     ioerror.new(if dl.expired() { ioerror.TimedOut } else { ioerror.BrokenPipe }, "send: deadline exceeded or connection closed")
 }
 
 /// The TLS session on the new socket `s` when the connection is https; on failure the socket is closed.
-fn start_tls(s: i32, cn: Option[transport.Connector], dl: time.Deadline) -> Result[Option[transport.Secure], ioerror.Error] uses net, io, clock {
+private fn start_tls(s: i32, cn: Option[transport.Connector], dl: time.Deadline) -> Result[Option[transport.Secure], ioerror.Error] uses net, io, clock {
     match cn {
         None => Ok(None)
         Some(f) => {
@@ -78,7 +78,7 @@ fn start_tls(s: i32, cn: Option[transport.Connector], dl: time.Deadline) -> Resu
     }
 }
 
-fn dial(a: net.Addr, stop: Option[task.CancellationToken], dl: time.Deadline) -> Result[i32, ioerror.Error] uses net, io, clock {
+private fn dial(a: net.Addr, stop: Option[task.CancellationToken], dl: time.Deadline) -> Result[i32, ioerror.Error] uses net, io, clock {
     let s = net.socket(a.family, net.STREAM, true)?
     match finish_connect(s, a, stop, dl) {
         Ok(b) => {}
@@ -91,7 +91,7 @@ fn dial(a: net.Addr, stop: Option[task.CancellationToken], dl: time.Deadline) ->
     Ok(s)
 }
 
-fn finish_connect(s: i32, a: net.Addr, stop: Option[task.CancellationToken], dl: time.Deadline) -> Result[bool, ioerror.Error] uses net, io, clock {
+private fn finish_connect(s: i32, a: net.Addr, stop: Option[task.CancellationToken], dl: time.Deadline) -> Result[bool, ioerror.Error] uses net, io, clock {
     if net.connect(s, a)? { return Ok(true) }
     let up = match stop {
         None => fd.wait_ready(s, fd.READY_WRITE, dl)?
@@ -408,21 +408,21 @@ impl Conn {
     }
 }
 
-fn piece_deadline(dl: time.Deadline, idle: Option[time.Duration]) -> time.Deadline uses clock {
+private fn piece_deadline(dl: time.Deadline, idle: Option[time.Duration]) -> time.Deadline uses clock {
     match idle {
         Some(d) => time.after(d)
         None => dl
     }
 }
 
-fn bad(why: List[u8]) -> String {
+private fn bad(why: List[u8]) -> String {
     let mut m = String.from("invalid response: ")
     m.append(sys.to_string(why))
     m
 }
 
 /// One request on a new connection, closed afterwards.
-pub fn fetch(a: net.Addr, req: http.Request, dl: time.Deadline) -> Result[http.Response, ioerror.Error] uses net, io, clock {
+fn fetch(a: net.Addr, req: http.Request, dl: time.Deadline) -> Result[http.Response, ioerror.Error] uses net, io, clock {
     let mut c = connect(a, dl)?
     let mut r = req.copy()
     r.keep_alive = false
@@ -432,12 +432,12 @@ pub fn fetch(a: net.Addr, req: http.Request, dl: time.Deadline) -> Result[http.R
 }
 
 /// GET `target` (one-shot).
-pub fn get(a: net.Addr, target: str, dl: time.Deadline) -> Result[http.Response, ioerror.Error] uses net, io, clock {
+fn get(a: net.Addr, target: str, dl: time.Deadline) -> Result[http.Response, ioerror.Error] uses net, io, clock {
     fetch(a, http.request("GET", sys.lit(target)), dl)
 }
 
 /// POST `body` with `content_type` to `target` (one-shot).
-pub fn post(a: net.Addr, target: str, content_type: str, body: List[u8], dl: time.Deadline) -> Result[http.Response, ioerror.Error] uses net, io, clock {
+fn post(a: net.Addr, target: str, content_type: str, body: List[u8], dl: time.Deadline) -> Result[http.Response, ioerror.Error] uses net, io, clock {
     let mut r = http.request("POST", sys.lit(target))
     r.set_header("Content-Type", sys.lit(content_type))
     r.body = body
@@ -449,7 +449,7 @@ pub fn post(a: net.Addr, target: str, content_type: str, body: List[u8], dl: tim
 /// Whether `h` can be a host: 1 to 253 bytes of letters, digits, `-`, `_`, `.`, or an IPv6
 /// address (hex digits and colons, with dots for an IPv4 tail). Nothing else: not a space, a
 /// control byte, `/`, `@`, `#`, `?`, `[`, `]`, `%` (a zone id), or a non-ASCII byte.
-pub fn valid_host(h: List[u8]) -> bool {
+fn valid_host(h: List[u8]) -> bool {
     if h.len() == 0 || h.len() > 253 { return false }
     for c in h {
         let ok = bytes.is_alpha(c) || bytes.is_digit(c) || c == 45 || c == 95 || c == 46 || c == 58
@@ -458,13 +458,13 @@ pub fn valid_host(h: List[u8]) -> bool {
     true
 }
 
-type Dialed = { fd: i32, addr: net.Addr }
+private type Dialed = { fd: i32, addr: net.Addr }
 
 /// The host as the Host header writes it: `name`, `name:port`, `[v6]:port`.
-fn host_header(name: List[u8], port: i32) -> List[u8] { host_header_for(name, port, 80) }
+private fn host_header(name: List[u8], port: i32) -> List[u8] { host_header_for(name, port, 80) }
 
 /// `host_header` for a scheme whose default port is `dflt` (80 for http, 443 for https).
-pub fn host_header_for(name: List[u8], port: i32, dflt: i32) -> List[u8] {
+fn host_header_for(name: List[u8], port: i32, dflt: i32) -> List[u8] {
     let mut out: List[u8] = List.new()
     let v6 = bytes.find_byte(name, 58, 0).is_some()
     if v6 { out.push(91) }
@@ -478,11 +478,11 @@ pub fn host_header_for(name: List[u8], port: i32, dflt: i32) -> List[u8] {
 }
 
 /// The addresses of `name` (a literal is itself; a name is looked up before `dl`).
-pub fn resolve(name: List[u8], port: i32, dl: time.Deadline) -> Result[List[net.Addr], ioerror.Error] uses net, io, clock {
+fn resolve(name: List[u8], port: i32, dl: time.Deadline) -> Result[List[net.Addr], ioerror.Error] uses net, io, clock {
     addresses(name, port, None, dl)
 }
 
-fn addresses(name: List[u8], port: i32, stop: Option[task.CancellationToken], dl: time.Deadline) -> Result[List[net.Addr], ioerror.Error] uses net, io, clock {
+private fn addresses(name: List[u8], port: i32, stop: Option[task.CancellationToken], dl: time.Deadline) -> Result[List[net.Addr], ioerror.Error] uses net, io, clock {
     if !valid_host(name) { return Err(ioerror.new(ioerror.InvalidInput, "not a valid host name")) }
     if port < 1 || port > 65535 { return Err(ioerror.new(ioerror.InvalidInput, "not a valid port")) }
     match net.parse(name, port) {
@@ -506,7 +506,7 @@ fn addresses(name: List[u8], port: i32, stop: Option[task.CancellationToken], dl
 
 /// Resolves `name` and connects to the first address that accepts before `dl`: each attempt
 /// may use an equal share of the time left.
-fn connect_name(name: List[u8], port: i32, stop: Option[task.CancellationToken], dl: time.Deadline) -> Result[Dialed, ioerror.Error] uses net, io, clock {
+private fn connect_name(name: List[u8], port: i32, stop: Option[task.CancellationToken], dl: time.Deadline) -> Result[Dialed, ioerror.Error] uses net, io, clock {
     let addrs = addresses(name, port, stop, dl)?
     let mut last = ioerror.new(ioerror.NotFound, "no address")
     let mut i: usize = 0
@@ -528,12 +528,12 @@ fn connect_name(name: List[u8], port: i32, stop: Option[task.CancellationToken],
 
 /// Connects to `name:port` (a host name, or an IPv4/IPv6 address) before `dl`; see the module
 /// comment.
-pub fn connect_host(name: str, port: i32, dl: time.Deadline) -> Result[Conn, ioerror.Error] uses net, io, clock {
+fn connect_host(name: str, port: i32, dl: time.Deadline) -> Result[Conn, ioerror.Error] uses net, io, clock {
     connect_host_with(name, port, http.limits(), dl)
 }
 
 /// `connect_host`, with limits on the responses it will read.
-pub fn connect_host_with(name: str, port: i32, lim: http.Limits, dl: time.Deadline) -> Result[Conn, ioerror.Error] uses net, io, clock {
+fn connect_host_with(name: str, port: i32, lim: http.Limits, dl: time.Deadline) -> Result[Conn, ioerror.Error] uses net, io, clock {
     let n = sys.lit(name)
     let d = connect_name(n, port, None, dl)?
     // an address literal is reconnected without the resolver; a name is resolved again
@@ -545,13 +545,13 @@ pub fn connect_host_with(name: str, port: i32, lim: http.Limits, dl: time.Deadli
 /// calls this): the TCP connection is made as for http, then `connector` runs the TLS handshake on it (and
 /// on every reconnect) before the deadline `dl`, which covers both. The Host header omits the scheme's
 /// default port (80, or 443 over TLS).
-pub fn connect_bytes(name: List[u8], port: i32, lim: http.Limits, connector: Option[transport.Connector], dl: time.Deadline) -> Result[Conn, ioerror.Error] uses net, io, clock {
+fn connect_bytes(name: List[u8], port: i32, lim: http.Limits, connector: Option[transport.Connector], dl: time.Deadline) -> Result[Conn, ioerror.Error] uses net, io, clock {
     connect_cancellable(name, port, lim, connector, None, dl)
 }
 
 /// `connect_bytes`; the lookup of the name and the connecting also end when `stop` is cancelled or its time is up. (The handshake is the
 /// connector's: it ends when the socket is shut down.)
-pub fn connect_cancellable(name: List[u8], port: i32, lim: http.Limits, connector: Option[transport.Connector], stop: Option[task.CancellationToken], dl: time.Deadline) -> Result[Conn, ioerror.Error] uses net, io, clock {
+fn connect_cancellable(name: List[u8], port: i32, lim: http.Limits, connector: Option[transport.Connector], stop: Option[task.CancellationToken], dl: time.Deadline) -> Result[Conn, ioerror.Error] uses net, io, clock {
     let d = connect_name(name, port, stop, dl)?
     let sec = start_tls(d.fd, connector, dl)?
     let literal = net.parse(name, port).is_ok()
@@ -560,7 +560,7 @@ pub fn connect_cancellable(name: List[u8], port: i32, lim: http.Limits, connecto
 }
 
 /// One request to `name:port` on a new connection, closed afterwards.
-pub fn fetch_host(name: str, port: i32, req: http.Request, dl: time.Deadline) -> Result[http.Response, ioerror.Error] uses net, io, clock {
+fn fetch_host(name: str, port: i32, req: http.Request, dl: time.Deadline) -> Result[http.Response, ioerror.Error] uses net, io, clock {
     let mut c = connect_host(name, port, dl)?
     let mut r = req.copy()
     r.keep_alive = false
@@ -570,12 +570,12 @@ pub fn fetch_host(name: str, port: i32, req: http.Request, dl: time.Deadline) ->
 }
 
 /// GET `target` from `name:port` (one-shot).
-pub fn get_host(name: str, port: i32, target: str, dl: time.Deadline) -> Result[http.Response, ioerror.Error] uses net, io, clock {
+fn get_host(name: str, port: i32, target: str, dl: time.Deadline) -> Result[http.Response, ioerror.Error] uses net, io, clock {
     fetch_host(name, port, http.request("GET", sys.lit(target)), dl)
 }
 
 /// POST `body` with `content_type` to `target` on `name:port` (one-shot).
-pub fn post_host(name: str, port: i32, target: str, content_type: str, body: List[u8], dl: time.Deadline) -> Result[http.Response, ioerror.Error] uses net, io, clock {
+fn post_host(name: str, port: i32, target: str, content_type: str, body: List[u8], dl: time.Deadline) -> Result[http.Response, ioerror.Error] uses net, io, clock {
     let mut r = http.request("POST", sys.lit(target))
     r.set_header("Content-Type", sys.lit(content_type))
     r.body = body

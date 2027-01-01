@@ -37,18 +37,18 @@ import http.jwt
 // ---- parsing
 
 /// A user and password from Basic credentials.
-pub type Basic = { user: List[u8], password: List[u8] }
+type Basic = { user: List[u8], password: List[u8] }
 
 /// The longest `Authorization` value these parsers take (bytes).
-pub const MAX_CREDENTIALS: usize = 8192
+const MAX_CREDENTIALS: usize = 8192
 
-fn is_token68(c: u8) -> bool {
+private fn is_token68(c: u8) -> bool {
     bytes.is_alpha(c) || bytes.is_digit(c) || c == 45 || c == 46 || c == 95 || c == 126 || c == 43 || c == 47
 }
 
 // the credentials after "<scheme> " when the scheme is `scheme` (case-insensitive): Ok(None)
 // for another scheme, Err when it is this scheme and malformed
-fn after_scheme(value: List[u8], scheme: str) -> Result[Option[List[u8]], String] {
+private fn after_scheme(value: List[u8], scheme: str) -> Result[Option[List[u8]], String] {
     let s = sys.lit(scheme)
     if value.len() < s.len() || !http.eq_ci(bytes.slice(value, 0, s.len()), s) { return Ok(None) }
     if value.len() > s.len() && value[s.len()] != 32 { return Ok(None) }
@@ -67,7 +67,7 @@ fn after_scheme(value: List[u8], scheme: str) -> Result[Option[List[u8]], String
 }
 
 /// Whether the `Authorization` value uses `scheme` (compared case-insensitively).
-pub fn has_scheme(value: List[u8], scheme: str) -> bool {
+fn has_scheme(value: List[u8], scheme: str) -> bool {
     let s = sys.lit(scheme)
     if value.len() < s.len() || !http.eq_ci(bytes.slice(value, 0, s.len()), s) { return false }
     value.len() == s.len() || value[s.len()] == 32
@@ -77,7 +77,7 @@ pub fn has_scheme(value: List[u8], scheme: str) -> bool {
 /// case-insensitive, the base64 is standard and padded, the decoded text must be UTF-8 with
 /// a colon, the user is what precedes the FIRST colon (so a password may contain colons) and
 /// has no control characters. `Ok(None)`: another scheme. `Err`: Basic, but malformed.
-pub fn parse_basic(value: List[u8]) -> Result[Option[Basic], String] {
+fn parse_basic(value: List[u8]) -> Result[Option[Basic], String] {
     let raw = match after_scheme(value, "Basic")? {
         Some(r) => r
         None => { return Ok(None) }
@@ -100,10 +100,10 @@ pub fn parse_basic(value: List[u8]) -> Result[Option[Basic], String] {
 
 /// The token of `Authorization: Bearer <token68>` (RFC 6750 section 2.1). `Ok(None)`: another
 /// scheme. `Err`: Bearer, but malformed (no token, or characters outside the token68 set).
-pub fn parse_bearer(value: List[u8]) -> Result[Option[List[u8]], String] { after_scheme(value, "Bearer") }
+fn parse_bearer(value: List[u8]) -> Result[Option[List[u8]], String] { after_scheme(value, "Bearer") }
 
 /// The header value `Basic <base64(user:password)>` (for clients and tests); the user must not contain a colon.
-pub fn basic_header(user: List[u8], password: List[u8]) -> List[u8] {
+fn basic_header(user: List[u8], password: List[u8]) -> List[u8] {
     let mut v = sys.lit("Basic ")
     let mut up = user.copy()
     up.push(58)
@@ -113,7 +113,7 @@ pub fn basic_header(user: List[u8], password: List[u8]) -> List[u8] {
 }
 
 /// The header value `Bearer <token>`.
-pub fn bearer_header(token: List[u8]) -> List[u8] {
+fn bearer_header(token: List[u8]) -> List[u8] {
     let mut v = sys.lit("Bearer ")
     bytes.append(inout v, token)
     v
@@ -121,7 +121,7 @@ pub fn bearer_header(token: List[u8]) -> List[u8] {
 
 /// The request's `Authorization` value: `Ok(None)` when there is none, `Err` when there are
 /// several (which one would be believed is the kind of ambiguity attacks use).
-pub fn authorization(req: http.Request) -> Result[Option[List[u8]], String] {
+fn authorization(req: http.Request) -> Result[Option[List[u8]], String] {
     let n = http.count_s(req.headers, "authorization")
     if n > 1 { return Err(String.from("more than one Authorization header")) }
     Ok(req.header("authorization"))
@@ -131,17 +131,17 @@ pub fn authorization(req: http.Request) -> Result[Option[List[u8]], String] {
 
 /// Equality in constant time for secrets of any length (each side is hashed first, so the
 /// time depends on neither the bytes nor the lengths).
-pub fn secret_eq(a: List[u8], b: List[u8]) -> bool {
+fn secret_eq(a: List[u8], b: List[u8]) -> bool {
     crypto.ct_equal(crypto.sha256(a), crypto.sha256(b))
 }
 
 /// What a Basic verifier says: the principal for a valid user and password, None otherwise.
-pub type BasicVerifier = fn(List[u8], List[u8]) -> Option[List[u8]]
+type BasicVerifier = fn(List[u8], List[u8]) -> Option[List[u8]]
 
 /// A verifier over a fixed list of (user, password): every entry is compared with both the
 /// user and the password in constant time, so the time says neither whether the user exists
 /// nor how much of a password was right. The principal is the user.
-pub fn basic_table(entries: List[(List[u8], List[u8])]) -> BasicVerifier {
+fn basic_table(entries: List[(List[u8], List[u8])]) -> BasicVerifier {
     |user: List[u8], password: List[u8]| -> Option[List[u8]] {
         let mut found: Option[List[u8]] = None
         let mut hit = false
@@ -161,13 +161,13 @@ pub fn basic_table(entries: List[(List[u8], List[u8])]) -> BasicVerifier {
 /// (a JWT's claims as JSON; "" for an opaque token). `Denied`: not a valid token (401,
 /// `invalid_token`). `Forbidden`: valid, but not enough (403, `insufficient_scope`, naming the
 /// scope that would do; "" for none).
-pub type Verdict = | Granted(principal: List[u8], scope: List[u8], claims: List[u8]) | Denied | Forbidden(scope: List[u8])
+type Verdict = | Granted(principal: List[u8], scope: List[u8], claims: List[u8]) | Denied | Forbidden(scope: List[u8])
 
 /// A function from a bearer token to a verdict.
-pub type BearerVerifier = fn(List[u8]) -> Verdict
+type BearerVerifier = fn(List[u8]) -> Verdict
 
 /// A verifier for an opaque token from a fixed table of (token, principal), compared in constant time.
-pub fn token_table(entries: List[(List[u8], List[u8])]) -> BearerVerifier {
+fn token_table(entries: List[(List[u8], List[u8])]) -> BearerVerifier {
     |tok: List[u8]| -> Verdict {
         let mut found: Option[List[u8]] = None
         for e in entries {
@@ -186,7 +186,7 @@ pub fn token_table(entries: List[(List[u8], List[u8])]) -> BearerVerifier {
 /// refused), the scopes those of `scope`/`scp`, the claims the payload. The reason for a
 /// refusal is not told to the client (jwt.error_text is for your log: call `jwt.verify`
 /// yourself in a `BearerVerifier` to log it).
-pub fn jwt_verifier(v: jwt.Validation, keys: jwt.KeySet) -> BearerVerifier uses clock {
+fn jwt_verifier(v: jwt.Validation, keys: jwt.KeySet) -> BearerVerifier uses clock {
     |tok: List[u8]| -> Verdict {
         match jwt.verify(v, keys, tok) {
             Ok(c) => {
@@ -212,11 +212,11 @@ pub fn jwt_verifier(v: jwt.Validation, keys: jwt.KeySet) -> BearerVerifier uses 
 /// `required`. When it is not, a request without an `Authorization` header goes through with no
 /// principal (the handler decides what anonymous may do); a request WITH bad credentials is
 /// refused either way.
-pub type Config = { realm: List[u8], required: bool }
+type Config = { realm: List[u8], required: bool }
 
 /// A config for `realm` (quotes, backslashes and control characters are dropped from it),
 /// authentication required.
-pub fn config(realm: str) -> Config {
+fn config(realm: str) -> Config {
     let mut r: List[u8] = List.new()
     for c in sys.lit(realm) {
         if c >= 32 && c != 127 && c != 34 && c != 92 { r.push(c) }
@@ -225,13 +225,13 @@ pub fn config(realm: str) -> Config {
 }
 
 /// `config(realm)` with authentication optional.
-pub fn optional(realm: str) -> Config {
+fn optional(realm: str) -> Config {
     let mut c = config(realm)
     c.required = false
     c
 }
 
-fn challenge(status: i32, scheme: str, realm: List[u8], extra: List[u8], detail: str) -> http.Response {
+private fn challenge(status: i32, scheme: str, realm: List[u8], extra: List[u8], detail: str) -> http.Response {
     let mut r = problem.new(status, detail).response()
     let mut v = sys.lit(scheme)
     bytes.append(inout v, sys.lit(" realm=\""))
@@ -242,7 +242,7 @@ fn challenge(status: i32, scheme: str, realm: List[u8], extra: List[u8], detail:
     r
 }
 
-fn pass(req: http.Request, who: List[u8], scheme: str, scope: List[u8], claims: List[u8], h: http.Handler) -> http.Response {
+private fn pass(req: http.Request, who: List[u8], scheme: str, scope: List[u8], claims: List[u8], h: http.Handler) -> http.Response {
     let mut r = req.copy()
     r.set_ctx("principal", who)
     r.set_ctx("auth_scheme", sys.lit(scheme))
@@ -254,7 +254,7 @@ fn pass(req: http.Request, who: List[u8], scheme: str, scope: List[u8], claims: 
 }
 
 // the request without what only this middleware may say
-fn scrub(req: http.Request) -> http.Request {
+private fn scrub(req: http.Request) -> http.Request {
     let mut r = req.copy()
     for k in ["principal", "auth_scheme", "scope", "claims"] {
         r.ctx = http.without(r.ctx, http.lower(sys.lit(k)))
@@ -263,15 +263,15 @@ fn scrub(req: http.Request) -> http.Request {
 }
 
 /// The principal `auth.basic`, `auth.bearer` or `auth.jwt_bearer` authenticated for this request.
-pub fn principal(req: http.Request) -> Option[List[u8]] { req.get_ctx("principal") }
+fn principal(req: http.Request) -> Option[List[u8]] { req.get_ctx("principal") }
 
 /// "Basic" or "Bearer": how the request authenticated.
-pub fn scheme_of(req: http.Request) -> Option[List[u8]] { req.get_ctx("auth_scheme") }
+fn scheme_of(req: http.Request) -> Option[List[u8]] { req.get_ctx("auth_scheme") }
 
 /// Basic authentication (RFC 7617) with `verify`. No credentials (or another scheme): 401 with
 /// `WWW-Authenticate: Basic realm="..", charset="UTF-8"` (unless `cfg.required` is false);
 /// malformed or wrong ones: 401 too. Only over TLS.
-pub fn basic(cfg: Config, verify: BasicVerifier, h: http.Handler) -> http.Handler {
+fn basic(cfg: Config, verify: BasicVerifier, h: http.Handler) -> http.Handler {
     |req: http.Request| -> http.Response {
         let q = scrub(req)
         let ch = sys.lit(", charset=\"UTF-8\"")
@@ -304,7 +304,7 @@ pub fn basic(cfg: Config, verify: BasicVerifier, h: http.Handler) -> http.Handle
 /// `verify` refuses: 401 with `error="invalid_token"`; one it finds insufficient: 403 with
 /// `error="insufficient_scope"` and the scope; a malformed header (not a token68, several
 /// Authorization headers): 400 with `error="invalid_request"`.
-pub fn bearer(cfg: Config, verify: BearerVerifier, h: http.Handler) -> http.Handler {
+fn bearer(cfg: Config, verify: BearerVerifier, h: http.Handler) -> http.Handler {
     |req: http.Request| -> http.Response {
         let q = scrub(req)
         let hv = match authorization(q) {
@@ -343,13 +343,13 @@ pub fn bearer(cfg: Config, verify: BearerVerifier, h: http.Handler) -> http.Hand
 }
 
 /// `bearer` with JWTs: `bearer(cfg, jwt_verifier(v, keys), h)`.
-pub fn jwt_bearer(cfg: Config, v: jwt.Validation, keys: jwt.KeySet, h: http.Handler) -> http.Handler uses clock {
+fn jwt_bearer(cfg: Config, v: jwt.Validation, keys: jwt.KeySet, h: http.Handler) -> http.Handler uses clock {
     bearer(cfg, jwt_verifier(v, keys), h)
 }
 
 /// Requires `scope` among the scopes the request authenticated with (inside `bearer` or
 /// `jwt_bearer`): 403 `insufficient_scope` (401 when the request is not authenticated at all).
-pub fn require_scope(cfg: Config, scope: str, h: http.Handler) -> http.Handler {
+fn require_scope(cfg: Config, scope: str, h: http.Handler) -> http.Handler {
     let want = sys.lit(scope)
     |req: http.Request| -> http.Response {
         if req.get_ctx("principal").is_none() {

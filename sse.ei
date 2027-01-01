@@ -27,21 +27,21 @@ import std.ioerror
 import http
 
 /// The stream a handler writes events to.
-pub type Stream = { d: http.Duplex }
+type Stream = { d: http.Duplex }
 
-fn has_break(b: List[u8]) -> bool {
+private fn has_break(b: List[u8]) -> bool {
     for c in b {
         if c == 10 || c == 13 { return true }
     }
     false
 }
 
-fn invalid(what: str) -> ioerror.Error { ioerror.new(ioerror.InvalidInput, what) }
+private fn invalid(what: str) -> ioerror.Error { ioerror.new(ioerror.InvalidInput, what) }
 
 /// The wire form of one event: `id`, `event` (empty: none), `retry` (milliseconds, negative:
 /// none) and `data` (each line a `data:` line), then the blank line that ends it. Err when `event`
 /// or `id` has a line break or `id` a NUL.
-pub fn format_event(event: List[u8], data: List[u8], id: List[u8], retry_ms: i64) -> Result[List[u8], ioerror.Error] {
+fn format_event(event: List[u8], data: List[u8], id: List[u8], retry_ms: i64) -> Result[List[u8], ioerror.Error] {
     if has_break(event) { return Err(invalid("an event name can't contain a line break")) }
     if has_break(id) { return Err(invalid("an event id can't contain a line break")) }
     for c in id {
@@ -119,7 +119,7 @@ impl Stream {
 }
 
 /// A `200 text/event-stream` response whose events `run` writes.
-pub fn response(run: fn(Stream)) -> http.Response {
+fn response(run: fn(Stream)) -> http.Response {
     let mut r = http.response(200)
     r.set_header("Content-Type", sys.lit("text/event-stream"))
     r.set_header("Cache-Control", sys.lit("no-cache"))
@@ -129,4 +129,4 @@ pub fn response(run: fn(Stream)) -> http.Response {
 }
 
 /// The `Last-Event-ID` a reconnecting client sent (empty: none).
-pub fn last_event_id(req: http.Request) -> List[u8] { req.header("last-event-id").unwrap_or(List.new()) }
+fn last_event_id(req: http.Request) -> List[u8] { req.header("last-event-id").unwrap_or(List.new()) }

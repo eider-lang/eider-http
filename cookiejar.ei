@@ -34,7 +34,7 @@ import http.cookie
 
 /// One cookie of the jar. `expires` is Unix seconds (`NEVER` for a session cookie); `host_only`
 /// cookies match `domain` exactly.
-pub type Entry = {
+type Entry = {
     name: List[u8],
     value: List[u8],
     domain: List[u8],
@@ -48,22 +48,22 @@ pub type Entry = {
 }
 
 /// `Entry.expires` of a cookie that has no lifetime.
-pub const NEVER: i64 = 9223372036854775807
+const NEVER: i64 = 9223372036854775807
 
-type Store = { items: List[Entry], seq: i64 }
+private type Store = { items: List[Entry], seq: i64 }
 
 /// A cookie store shared by its copies.
-pub type Jar = { st: sync.Lock[Store] }
+type Jar = { st: sync.Lock[Store] }
 
 /// An empty jar.
-pub fn new() -> Jar { Jar(sync.lock(Store(List.new(), 0))) }
+fn new() -> Jar { Jar(sync.lock(Store(List.new(), 0))) }
 
-const MAX_TOTAL: usize = 3000
-const MAX_PER_DOMAIN: usize = 50
-const MAX_LIFETIME: i64 = 34560000
+private const MAX_TOTAL: usize = 3000
+private const MAX_PER_DOMAIN: usize = 50
+private const MAX_LIFETIME: i64 = 34560000
 
 /// Whether `h` is an IPv4 or IPv6 literal (letters, digits, dots and colons that make an address): such a host has no domain.
-fn is_ip(h: List[u8]) -> bool {
+private fn is_ip(h: List[u8]) -> bool {
     if bytes.find_byte(h, 58, 0).is_some() { return true }
     let mut dots = 0
     for c in h {
@@ -73,7 +73,7 @@ fn is_ip(h: List[u8]) -> bool {
 }
 
 /// 6265 section 5.1.3: the host is the domain, or ends with `.` and the domain (and is not an IP address).
-pub fn domain_match(host: List[u8], domain: List[u8]) -> bool {
+fn domain_match(host: List[u8], domain: List[u8]) -> bool {
     if bytes.eq(host, domain) { return true }
     if is_ip(host) { return false }
     if host.len() <= domain.len() { return false }
@@ -82,7 +82,7 @@ pub fn domain_match(host: List[u8], domain: List[u8]) -> bool {
 
 /// 6265 section 5.1.4: the request path is the cookie path, or starts with it and the cookie path ends with `/` or the next byte of the
 /// request path is `/`.
-pub fn path_match(request_path: List[u8], cookie_path: List[u8]) -> bool {
+fn path_match(request_path: List[u8], cookie_path: List[u8]) -> bool {
     if bytes.eq(request_path, cookie_path) { return true }
     if !bytes.starts_with(request_path, cookie_path) { return false }
     if cookie_path.len() > 0 && cookie_path[cookie_path.len() - 1] == 47 { return true }
@@ -90,7 +90,7 @@ pub fn path_match(request_path: List[u8], cookie_path: List[u8]) -> bool {
 }
 
 /// 6265 section 5.1.4's default path: the request path up to (not including) its last `/`, or `/`.
-pub fn default_path(request_path: List[u8]) -> List[u8] {
+fn default_path(request_path: List[u8]) -> List[u8] {
     if request_path.len() == 0 || request_path[0] != 47 { return sys.lit("/") }
     match bytes.rfind_byte(request_path, 47) {
         Some(i) => {
@@ -100,11 +100,11 @@ pub fn default_path(request_path: List[u8]) -> List[u8] {
     }
 }
 
-fn same_key(e: Entry, name: List[u8], domain: List[u8], host_only: bool, path: List[u8]) -> bool {
+private fn same_key(e: Entry, name: List[u8], domain: List[u8], host_only: bool, path: List[u8]) -> bool {
     e.host_only == host_only && bytes.eq(e.name, name) && bytes.eq(e.domain, domain) && bytes.eq(e.path, path)
 }
 
-fn oldest(items: List[Entry], domain: Option[List[u8]]) -> usize {
+private fn oldest(items: List[Entry], domain: Option[List[u8]]) -> usize {
     let mut best: usize = 0
     let mut best_seq: i64 = NEVER
     let mut i: usize = 0
@@ -267,7 +267,7 @@ impl Jar {
     }
 }
 
-fn before(a: Entry, b: Entry) -> bool {
+private fn before(a: Entry, b: Entry) -> bool {
     if a.path.len() != b.path.len() { return a.path.len() > b.path.len() }
     a.created * 1000000 + a.seq < b.created * 1000000 + b.seq
 }

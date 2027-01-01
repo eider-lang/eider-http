@@ -65,7 +65,7 @@ import http.transport
 import compression
 
 /// The settings. All have defaults (`options()`); `with_...` returns a changed copy.
-pub type Options = {
+type Options = {
     health: health.Health,
     metrics: metrics.Metrics,
     logger: Option[logging.Logger],
@@ -81,7 +81,7 @@ pub type Options = {
 /// The defaults of the module comment: info-level access logs and trap logs to stderr, metrics by route, nothing
 /// trusted, 1000 requests a second per address, profiling off, `server.config()` with its trap log
 /// on this logger, a 5 s drain delay.
-pub fn options() -> Options {
+fn options() -> Options {
     let lg = logging.new(logging.Info)
     let mut cfg = server.config()
     cfg.log = Some(lg)
@@ -166,12 +166,12 @@ impl Options {
     }
 }
 
-fn exempt(q: http.Request) -> bool {
+private fn exempt(q: http.Request) -> bool {
     bytes.eq(q.path, sys.lit("/healthz")) || bytes.eq(q.path, sys.lit("/readyz")) || bytes.eq(q.path, sys.lit("/metrics"))
 }
 
 /// The router with the endpoints mounted, wrapped in the layers of the module comment.
-pub fn handler(r: router.Router, o: Options) -> http.Handler uses io, clock, fs {
+fn handler(r: router.Router, o: Options) -> http.Handler uses io, clock, fs {
     let mut rt = r.copy()
     rt.get("/metrics", o.metrics.handler())
     o.health.mount(inout rt)
@@ -214,7 +214,7 @@ pub fn handler(r: router.Router, o: Options) -> http.Handler uses io, clock, fs 
 
 /// Serves `h` on `srv` until `stop` is cancelled, then drains (module comment) and returns the
 /// counts. Adds the server's counters to `o.metrics`. `h` is what `handler` built.
-pub fn serve(srv: server.Server, h: http.Handler, o: Options, stop: task.CancellationToken) -> Result[server.Stats, ioerror.Error] uses net, io, clock, threads {
+fn serve(srv: server.Server, h: http.Handler, o: Options, stop: task.CancellationToken) -> Result[server.Stats, ioerror.Error] uses net, io, clock, threads {
     srv.expose(o.metrics)
     // not a child of `stop`: cancelling that must not stop the server before the delay
     let serving = task.root()
@@ -237,7 +237,7 @@ pub fn serve(srv: server.Server, h: http.Handler, o: Options, stop: task.Cancell
 
 /// Binds `addr` and serves `r` with the defaults and `o`, draining on SIGTERM or SIGINT:
 /// returns the counts after the drain.
-pub fn run(addr: net.Addr, r: router.Router, o: Options) -> Result[server.Stats, ioerror.Error] uses net, io, clock, threads, fs {
+fn run(addr: net.Addr, r: router.Router, o: Options) -> Result[server.Stats, ioerror.Error] uses net, io, clock, threads, fs {
     let srv = server.listen(addr, o.server)?
     let stop = task.root()
     let sig = service.cancel_on_term(stop)?

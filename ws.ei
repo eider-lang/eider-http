@@ -64,12 +64,12 @@ import compression
 
 // ---- SHA-1 (FIPS 180-4), in u64 arithmetic masked to 32 bits
 
-const M32: u64 = 4294967295
+private const M32: u64 = 4294967295
 
-fn rol(x: u64, n: u64) -> u64 { ((x << n) | (x >> (32 - n))) & M32 }
+private fn rol(x: u64, n: u64) -> u64 { ((x << n) | (x >> (32 - n))) & M32 }
 
 /// The SHA-1 digest (20 bytes) of `msg`.
-pub fn sha1(msg: List[u8]) -> List[u8] {
+fn sha1(msg: List[u8]) -> List[u8] {
     let mut h0: u64 = 1732584193
     let mut h1: u64 = 4023233417
     let mut h2: u64 = 2562383102
@@ -140,7 +140,7 @@ pub fn sha1(msg: List[u8]) -> List[u8] {
 }
 
 /// The `Sec-WebSocket-Accept` for a `Sec-WebSocket-Key` (RFC 6455 4.2.2).
-pub fn accept_key(key: List[u8]) -> List[u8] {
+fn accept_key(key: List[u8]) -> List[u8] {
     let mut m = key.copy()
     bytes.append(inout m, sys.lit("258EAFA5-E914-47DA-95CA-C5AB0DC85B11"))
     encoding.base64(sha1(m)).bytes()
@@ -148,24 +148,24 @@ pub fn accept_key(key: List[u8]) -> List[u8] {
 
 // ---- frames
 
-pub const CONTINUATION: u8 = 0
-pub const TEXT: u8 = 1
-pub const BINARY: u8 = 2
-pub const CLOSE: u8 = 8
-pub const PING: u8 = 9
-pub const PONG: u8 = 10
+const CONTINUATION: u8 = 0
+const TEXT: u8 = 1
+const BINARY: u8 = 2
+const CLOSE: u8 = 8
+const PING: u8 = 9
+const PONG: u8 = 10
 
 /// A frame on the wire: `payload` is unmasked; `rsv1` is the RSV1 bit (permessage-deflate: the first
 /// frame of a compressed message), only ever set when the decoder was made with `decoder_ext`.
-pub type Frame = { fin: bool, opcode: u8, payload: List[u8], rsv1: bool }
+type Frame = { fin: bool, opcode: u8, payload: List[u8], rsv1: bool }
 
 /// A frame as bytes. `mask` is a 4-byte key (clients must mask; servers must not): empty for none.
-pub fn encode_frame(fin: bool, opcode: u8, payload: List[u8], mask: List[u8]) -> List[u8] {
+fn encode_frame(fin: bool, opcode: u8, payload: List[u8], mask: List[u8]) -> List[u8] {
     encode_frame_ext(fin, false, opcode, payload, mask)
 }
 
 /// `encode_frame` with the RSV1 bit `rsv1` (permessage-deflate marks a compressed message's first frame).
-pub fn encode_frame_ext(fin: bool, rsv1: bool, opcode: u8, payload: List[u8], mask: List[u8]) -> List[u8] {
+fn encode_frame_ext(fin: bool, rsv1: bool, opcode: u8, payload: List[u8], mask: List[u8]) -> List[u8] {
     let mut out: List[u8] = List.new()
     let fin_bit: u8 = if fin { 128 } else { 0 }
     let rsv_bit: u8 = if rsv1 { 64 } else { 0 }
@@ -196,18 +196,18 @@ pub fn encode_frame_ext(fin: bool, rsv1: bool, opcode: u8, payload: List[u8], ma
 }
 
 /// What a decoder found.
-pub type Step = | NeedMore | Got(f: Frame) | Fail(code: i32, why: String)
+type Step = | NeedMore | Got(f: Frame) | Fail(code: i32, why: String)
 
 /// An incremental frame decoder. `server` true: the peer is a client, so frames must be masked.
 /// `rsv1_ok`: RSV1 may be set (on the first frame of a data message): permessage-deflate was negotiated.
-pub type Decoder = { buf: List[u8], pos: usize, server: bool, max_frame: usize, rsv1_ok: bool }
+type Decoder = { buf: List[u8], pos: usize, server: bool, max_frame: usize, rsv1_ok: bool }
 
-pub fn decoder(server: bool, max_frame: usize) -> Decoder { Decoder(List.new(), 0, server, max_frame, false) }
+fn decoder(server: bool, max_frame: usize) -> Decoder { Decoder(List.new(), 0, server, max_frame, false) }
 
 /// A decoder that accepts RSV1 on a data message's first frame (permessage-deflate is in force).
-pub fn decoder_ext(server: bool, max_frame: usize) -> Decoder { Decoder(List.new(), 0, server, max_frame, true) }
+fn decoder_ext(server: bool, max_frame: usize) -> Decoder { Decoder(List.new(), 0, server, max_frame, true) }
 
-fn fail(code: i32, why: str) -> Step { Fail(code, String.from(why)) }
+private fn fail(code: i32, why: str) -> Step { Fail(code, String.from(why)) }
 
 impl Decoder {
     fn feed(inout self, data: List[u8]) { bytes.append(inout self.buf, data) }
@@ -274,11 +274,11 @@ impl Decoder {
 // ---- close codes
 
 /// Codes an endpoint may send in a close frame (RFC 6455 7.4): 1000-1003, 1007-1011, 3000-4999.
-pub fn valid_close_code(c: i32) -> bool {
+fn valid_close_code(c: i32) -> bool {
     (c >= 1000 && c <= 1003) || (c >= 1007 && c <= 1011) || (c >= 3000 && c <= 4999)
 }
 
-fn close_payload(code: i32, reason: List[u8]) -> List[u8] {
+private fn close_payload(code: i32, reason: List[u8]) -> List[u8] {
     let mut p: List[u8] = List.new()
     p.push((code / 256) as u8)
     p.push((code % 256) as u8)
@@ -303,7 +303,7 @@ fn close_payload(code: i32, reason: List[u8]) -> List[u8] {
 ///   `deflate_level` (-1: default 6), `deflate_min` (messages shorter than this go uncompressed) and
 ///   `deflate_takeover` (false: both sides start every message with an empty window) tune it;
 ///   `max_message` then also caps what a compressed message may inflate to.
-pub type Options = {
+type Options = {
     origins: List[List[u8]],
     protocols: List[List[u8]],
     max_frame: usize,
@@ -316,7 +316,7 @@ pub type Options = {
 }
 
 /// Any origin, no subprotocols, 1 MiB frames, 4 MiB messages, 60 s idle, no extensions.
-pub fn options() -> Options { Options(List.new(), List.new(), 1048576, 4194304, time.seconds(60), false, -1, 32, true) }
+fn options() -> Options { Options(List.new(), List.new(), 1048576, 4194304, time.seconds(60), false, -1, 32, true) }
 
 impl Options {
     fn allow_origin(self, o: str) -> Options {
@@ -366,12 +366,12 @@ impl Options {
 }
 
 /// A message `recv` returns.
-pub type Message = | Text(s: String) | Binary(b: List[u8]) | Closed(code: i32, reason: String)
+type Message = | Text(s: String) | Binary(b: List[u8]) | Closed(code: i32, reason: String)
 
 /// One WebSocket connection (see the module comment). Every method takes `self`: the read
 /// state and the write lock are shared handles, so the `send_...` and `close` calls are safe
 /// from several threads; only one thread should call `recv`.
-pub type Conn = {
+type Conn = {
     d: http.Duplex,
     wlock: sync.Lock[List[wsext.Tx]],
     rs: sync.Lock[RState],
@@ -381,9 +381,9 @@ pub type Conn = {
 }
 
 /// What `recv` keeps between calls (`rx`: the decompressor, a List of zero or one).
-type RState = { dec: Decoder, closed: bool, sent_close: bool, rx: List[wsext.Rx] }
+private type RState = { dec: Decoder, closed: bool, sent_close: bool, rx: List[wsext.Rx] }
 
-fn make_conn(d: http.Duplex, opts: Options, server: bool, protocol: List[u8], pmd: Option[wsext.Accepted]) -> Conn {
+private fn make_conn(d: http.Duplex, opts: Options, server: bool, protocol: List[u8], pmd: Option[wsext.Accepted]) -> Conn {
     let mut tx: List[wsext.Tx] = List.new()
     let mut rx: List[wsext.Rx] = List.new()
     let mut dec = decoder(server, opts.max_frame)
@@ -400,7 +400,7 @@ fn make_conn(d: http.Duplex, opts: Options, server: bool, protocol: List[u8], pm
     Conn(d, sync.lock(tx), sync.lock(RState(dec, false, false, rx)), opts, protocol, ext)
 }
 
-fn mask_key() -> List[u8] uses io {
+private fn mask_key() -> List[u8] uses io {
     match random.bytes(4) {
         Ok(b) => b
         Err(e) => sys.lit("\x01\x02\x03\x04")
@@ -464,7 +464,7 @@ impl Conn {
     }
 }
 
-fn fail_text(c: Conn, inout st: RState, code: i32, why: String) -> ioerror.Error {
+private fn fail_text(c: Conn, inout st: RState, code: i32, why: String) -> ioerror.Error {
     if !st.sent_close {
         st.sent_close = true
         let z = c.frame(true, CLOSE, close_payload(code, why.bytes()))
@@ -473,11 +473,11 @@ fn fail_text(c: Conn, inout st: RState, code: i32, why: String) -> ioerror.Error
     ioerror.new(ioerror.InvalidData, why)
 }
 
-fn fail_with(c: Conn, inout st: RState, code: i32, why: str) -> ioerror.Error { fail_text(c, inout st, code, String.from(why)) }
+private fn fail_with(c: Conn, inout st: RState, code: i32, why: str) -> ioerror.Error { fail_text(c, inout st, code, String.from(why)) }
 
 /// The next frame, waiting up to `idle`; a Frame, or the error of the wait (with the close
 /// frame already sent for protocol errors, 1001 for the idle timeout and the server stopping).
-fn next_frame(c: Conn, inout st: RState) -> Result[Frame, ioerror.Error] uses clock {
+private fn next_frame(c: Conn, inout st: RState) -> Result[Frame, ioerror.Error] uses clock {
     let dl = time.after(c.opts.idle)
     while true {
         match st.dec.next() {
@@ -511,7 +511,7 @@ fn next_frame(c: Conn, inout st: RState) -> Result[Frame, ioerror.Error] uses cl
     Err(ioerror.new(ioerror.Other, "unreachable"))
 }
 
-fn recv_in(c: Conn, inout st: RState) -> Result[Message, ioerror.Error] uses clock {
+private fn recv_in(c: Conn, inout st: RState) -> Result[Message, ioerror.Error] uses clock {
     if st.closed { return Err(ioerror.new(ioerror.BrokenPipe, "the connection is closed")) }
     let mut msg: List[u8] = List.new()
     let mut kind: u8 = 255
@@ -575,7 +575,7 @@ fn recv_in(c: Conn, inout st: RState) -> Result[Message, ioerror.Error] uses clo
     Err(ioerror.new(ioerror.Other, "unreachable"))
 }
 
-fn bad(status: i32, why: str) -> http.Response {
+private fn bad(status: i32, why: str) -> http.Response {
     let mut r = http.error_response(status)
     r.set_header("X-WebSocket-Error", sys.lit(why))
     r
@@ -585,7 +585,7 @@ fn bad(status: i32, why: str) -> http.Response {
 /// `run` on the connection (see the module comment). Over HTTP/2 (RFC 8441: the request is an extended
 /// CONNECT with `:protocol` websocket, which `h2.handler` hands over when `h2.Options.connect_protocol`
 /// is set) the answer is `200` and the stream is the h2 stream's DATA; nothing else differs.
-pub fn accept(req: http.Request, opts: Options, run: fn(Conn)) -> http.Response {
+fn accept(req: http.Request, opts: Options, run: fn(Conn)) -> http.Response {
     let mut over_h2 = false
     match req.get_ctx("h2_protocol") {
         Some(pr) => {
@@ -660,7 +660,7 @@ pub fn accept(req: http.Request, opts: Options, run: fn(Conn)) -> http.Response 
 /// A client connection: it masks what it sends. Not thread-safe (one user at a time). `h2s` is the extended
 /// CONNECT stream of a connection made by `dial_h2` (then `tr` is not used); `tx`/`rx` (zero or one each)
 /// are the permessage-deflate halves; `extensions` is what the server accepted.
-pub type Client = {
+type Client = {
     tr: transport.Transport,
     dec: Decoder,
     closed: bool,
@@ -675,7 +675,7 @@ pub type Client = {
 
 /// How a client over HTTP/2 reaches its extended CONNECT stream: send DATA, read DATA (`Ok(None)` at the
 /// deadline, `Some(empty)` at the end), reset and release the stream.
-pub type H2Io = {
+type H2Io = {
     send: fn(List[u8], time.Deadline) -> Result[(), ioerror.Error],
     read: fn(time.Deadline) -> Result[Option[List[u8]], ioerror.Error],
     drop: fn(),
@@ -684,30 +684,30 @@ pub type H2Io = {
 /// What a client asks for beyond a plain handshake: `deflate` offers permessage-deflate (`no_takeover`
 /// adds `client_no_context_takeover; server_no_context_takeover`), `level` and `min` as in `Options`,
 /// `max_message` caps what `recv_message` returns (a bomb is an Err).
-pub type DialOptions = { deflate: bool, level: i32, min: usize, no_takeover: bool, max_message: usize }
+type DialOptions = { deflate: bool, level: i32, min: usize, no_takeover: bool, max_message: usize }
 
 /// No extensions, messages up to 16 MiB.
-pub fn dial_options() -> DialOptions { DialOptions(false, -1, 32, false, 16777216) }
+fn dial_options() -> DialOptions { DialOptions(false, -1, 32, false, 16777216) }
 
 /// Connects to `addr`, performs the handshake for `target` (with `protocols` offered) and returns
 /// the connection. Err: no connection, not a 101, or a wrong `Sec-WebSocket-Accept`.
-pub fn dial(addr: net.Addr, target: str, protocols: List[List[u8]], dl: time.Deadline) -> Result[Client, ioerror.Error] uses net, io, clock {
+fn dial(addr: net.Addr, target: str, protocols: List[List[u8]], dl: time.Deadline) -> Result[Client, ioerror.Error] uses net, io, clock {
     dial_with(addr, target, protocols, dial_options(), dl)
 }
 
 /// `dial` with `DialOptions` (permessage-deflate).
-pub fn dial_with(addr: net.Addr, target: str, protocols: List[List[u8]], o: DialOptions, dl: time.Deadline) -> Result[Client, ioerror.Error] uses net, io, clock {
+fn dial_with(addr: net.Addr, target: str, protocols: List[List[u8]], o: DialOptions, dl: time.Deadline) -> Result[Client, ioerror.Error] uses net, io, clock {
     let c = client.connect(addr, dl)?
     dial_conn_with(c, sys.lit(target), protocols, o, dl)
 }
 
 /// `dial` over `c`, a connection from `client.connect...` (plain or https, no request made yet).
-pub fn dial_conn(conn: client.Conn, target: List[u8], protocols: List[List[u8]], dl: time.Deadline) -> Result[Client, ioerror.Error] uses net, io, clock {
+fn dial_conn(conn: client.Conn, target: List[u8], protocols: List[List[u8]], dl: time.Deadline) -> Result[Client, ioerror.Error] uses net, io, clock {
     dial_conn_with(conn, target, protocols, dial_options(), dl)
 }
 
 // the client state once the server's answer is known: `ext` the Sec-WebSocket-Extensions items of the answer
-fn finish_client(tr: transport.Transport, h2s: Option[H2Io], rest: List[u8], protocol: List[u8], ext: List[List[u8]], o: DialOptions) -> Result[Client, String] {
+private fn finish_client(tr: transport.Transport, h2s: Option[H2Io], rest: List[u8], protocol: List[u8], ext: List[List[u8]], o: DialOptions) -> Result[Client, String] {
     let mut dec = decoder(false, 16777216)
     let mut tx: List[wsext.Tx] = List.new()
     let mut rx: List[wsext.Rx] = List.new()
@@ -729,7 +729,7 @@ fn finish_client(tr: transport.Transport, h2s: Option[H2Io], rest: List[u8], pro
 }
 
 /// `dial_conn` with `DialOptions`.
-pub fn dial_conn_with(conn: client.Conn, target: List[u8], protocols: List[List[u8]], o: DialOptions, dl: time.Deadline) -> Result[Client, ioerror.Error] uses net, io, clock {
+fn dial_conn_with(conn: client.Conn, target: List[u8], protocols: List[List[u8]], o: DialOptions, dl: time.Deadline) -> Result[Client, ioerror.Error] uses net, io, clock {
     let mut c = conn.copy()
     let raw = random.bytes(16)?
     let key = encoding.base64(raw).bytes()
@@ -758,7 +758,7 @@ pub fn dial_conn_with(conn: client.Conn, target: List[u8], protocols: List[List[
 /// have `h2.Options.connect_protocol` set, which this waits for in its SETTINGS) for `target`, and returns a
 /// client whose frames travel in the stream's DATA. Err: the server does not allow extended CONNECT, the
 /// stream could not be opened, or the answer is not `200`. The h2 connection stays the caller's (`hc.close()`).
-pub fn dial_h2(hc: h2x.Client, target: str, protocols: List[List[u8]], o: DialOptions, dl: time.Deadline) -> Result[Client, ioerror.Error] uses io, clock {
+fn dial_h2(hc: h2x.Client, target: str, protocols: List[List[u8]], o: DialOptions, dl: time.Deadline) -> Result[Client, ioerror.Error] uses io, clock {
     if !hc.conn.wait_connect_protocol(dl) { return Err(ioerror.new(ioerror.InvalidInput, "the server does not allow extended CONNECT (RFC 8441)")) }
     let mut hs: List[http.Header] = List.new()
     hs.push(http.Header(sys.lit(":method"), sys.lit("CONNECT")))

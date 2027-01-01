@@ -43,59 +43,59 @@ import std.bytes
 
 // ---- frame types (RFC 9114 section 7.2) ----
 
-pub const DATA: u64 = 0
-pub const HEADERS: u64 = 1
-pub const CANCEL_PUSH: u64 = 3
-pub const SETTINGS: u64 = 4
-pub const PUSH_PROMISE: u64 = 5
-pub const GOAWAY: u64 = 7
-pub const MAX_PUSH_ID: u64 = 13
+const DATA: u64 = 0
+const HEADERS: u64 = 1
+const CANCEL_PUSH: u64 = 3
+const SETTINGS: u64 = 4
+const PUSH_PROMISE: u64 = 5
+const GOAWAY: u64 = 7
+const MAX_PUSH_ID: u64 = 13
 
 // ---- stream types (section 6.2) ----
 
-pub const STREAM_CONTROL: u64 = 0
-pub const STREAM_PUSH: u64 = 1
-pub const STREAM_QPACK_ENCODER: u64 = 2
-pub const STREAM_QPACK_DECODER: u64 = 3
+const STREAM_CONTROL: u64 = 0
+const STREAM_PUSH: u64 = 1
+const STREAM_QPACK_ENCODER: u64 = 2
+const STREAM_QPACK_DECODER: u64 = 3
 
 // ---- settings (section 7.2.4.1; the QPACK ones are RFC 9204 section 5) ----
 
-pub const SETTING_QPACK_MAX_TABLE_CAPACITY: u64 = 1
-pub const SETTING_MAX_FIELD_SECTION_SIZE: u64 = 6
-pub const SETTING_QPACK_BLOCKED_STREAMS: u64 = 7
+const SETTING_QPACK_MAX_TABLE_CAPACITY: u64 = 1
+const SETTING_MAX_FIELD_SECTION_SIZE: u64 = 6
+const SETTING_QPACK_BLOCKED_STREAMS: u64 = 7
 
 // ---- error codes (section 8.1; QPACK's are RFC 9204 section 6) ----
 
-pub const H3_NO_ERROR: u64 = 256
-pub const H3_GENERAL_PROTOCOL_ERROR: u64 = 257
-pub const H3_INTERNAL_ERROR: u64 = 258
-pub const H3_STREAM_CREATION_ERROR: u64 = 259
-pub const H3_CLOSED_CRITICAL_STREAM: u64 = 260
-pub const H3_FRAME_UNEXPECTED: u64 = 261
-pub const H3_FRAME_ERROR: u64 = 262
-pub const H3_EXCESSIVE_LOAD: u64 = 263
-pub const H3_ID_ERROR: u64 = 264
-pub const H3_SETTINGS_ERROR: u64 = 265
-pub const H3_MISSING_SETTINGS: u64 = 266
-pub const H3_REQUEST_REJECTED: u64 = 267
-pub const H3_REQUEST_CANCELLED: u64 = 268
-pub const H3_REQUEST_INCOMPLETE: u64 = 269
-pub const H3_MESSAGE_ERROR: u64 = 270
-pub const H3_CONNECT_ERROR: u64 = 271
-pub const H3_VERSION_FALLBACK: u64 = 272
-pub const QPACK_DECOMPRESSION_FAILED: u64 = 512
-pub const QPACK_ENCODER_STREAM_ERROR: u64 = 513
-pub const QPACK_DECODER_STREAM_ERROR: u64 = 514
+const H3_NO_ERROR: u64 = 256
+const H3_GENERAL_PROTOCOL_ERROR: u64 = 257
+const H3_INTERNAL_ERROR: u64 = 258
+const H3_STREAM_CREATION_ERROR: u64 = 259
+const H3_CLOSED_CRITICAL_STREAM: u64 = 260
+const H3_FRAME_UNEXPECTED: u64 = 261
+const H3_FRAME_ERROR: u64 = 262
+const H3_EXCESSIVE_LOAD: u64 = 263
+const H3_ID_ERROR: u64 = 264
+const H3_SETTINGS_ERROR: u64 = 265
+const H3_MISSING_SETTINGS: u64 = 266
+const H3_REQUEST_REJECTED: u64 = 267
+const H3_REQUEST_CANCELLED: u64 = 268
+const H3_REQUEST_INCOMPLETE: u64 = 269
+const H3_MESSAGE_ERROR: u64 = 270
+const H3_CONNECT_ERROR: u64 = 271
+const H3_VERSION_FALLBACK: u64 = 272
+const QPACK_DECOMPRESSION_FAILED: u64 = 512
+const QPACK_ENCODER_STREAM_ERROR: u64 = 513
+const QPACK_DECODER_STREAM_ERROR: u64 = 514
 
 /// Which stream a decoder reads: a control stream or a request stream.
-pub const CONTROL: u8 = 0
-pub const REQUEST: u8 = 1
+const CONTROL: u8 = 0
+const REQUEST: u8 = 1
 
 /// The largest value of a varint (2^62 - 1).
-pub const VARINT_MAX: u64 = 4611686018427387903
+const VARINT_MAX: u64 = 4611686018427387903
 
 /// The name of an error code, for messages and logs.
-pub fn code_name(c: u64) -> String {
+fn code_name(c: u64) -> String {
     let s = if c == 256 { "H3_NO_ERROR" }
         else if c == 257 { "H3_GENERAL_PROTOCOL_ERROR" }
         else if c == 258 { "H3_INTERNAL_ERROR" }
@@ -121,7 +121,7 @@ pub fn code_name(c: u64) -> String {
 }
 
 /// The name of a frame type.
-pub fn kind_name(k: u64) -> String {
+fn kind_name(k: u64) -> String {
     let s = if k == 0 { "DATA" }
         else if k == 1 { "HEADERS" }
         else if k == 3 { "CANCEL_PUSH" }
@@ -136,15 +136,15 @@ pub fn kind_name(k: u64) -> String {
 
 /// Whether `v` is one of the reserved "grease" values `0x1f * N + 0x21` (frame types, stream types,
 /// settings identifiers and error codes all reserve them, RFC 9114 sections 7.2.8, 6.2.3, 7.2.4.1, 8.1).
-pub fn is_grease(v: u64) -> bool { v >= 33 && (v - 33) % 31 == 0 }
+fn is_grease(v: u64) -> bool { v >= 33 && (v - 33) % 31 == 0 }
 
 /// The `n`th grease value, `0x1f * n + 0x21`.
-pub fn grease(n: u64) -> u64 { 31 * n + 33 }
+fn grease(n: u64) -> u64 { 31 * n + 33 }
 
 // ---- variable-length integers (RFC 9000 section 16) ----
 
 /// The bytes `v` takes as a varint in its shortest form: 1, 2, 4 or 8 (`v` must be at most VARINT_MAX).
-pub fn varint_len(v: u64) -> usize {
+fn varint_len(v: u64) -> usize {
     if v < 64 { return 1 }
     if v < 16384 { return 2 }
     if v < 1073741824 { return 4 }
@@ -153,7 +153,7 @@ pub fn varint_len(v: u64) -> usize {
 
 /// Appends `v` (at most VARINT_MAX) in `n` bytes (1, 2, 4 or 8, and wide enough): the shortest form
 /// is `varint_len(v)`; a longer one is legal on the wire (RFC 9000 section 16) and the tests use it.
-pub fn put_varint_n(inout out: List[u8], v: u64, n: usize) {
+fn put_varint_n(inout out: List[u8], v: u64, n: usize) {
     if n == 1 {
         out.push(v as u8)
     } else if n == 2 {
@@ -176,20 +176,20 @@ pub fn put_varint_n(inout out: List[u8], v: u64, n: usize) {
 }
 
 /// Appends `v` (at most VARINT_MAX) as a varint in its shortest form.
-pub fn put_varint(inout out: List[u8], v: u64) { put_varint_n(inout out, v, varint_len(v)) }
+fn put_varint(inout out: List[u8], v: u64) { put_varint_n(inout out, v, varint_len(v)) }
 
 /// `v` as a varint.
-pub fn encode_varint(v: u64) -> List[u8] {
+fn encode_varint(v: u64) -> List[u8] {
     let mut out: List[u8] = List.new()
     put_varint(inout out, v)
     out
 }
 
 /// A varint read from a buffer: its value and the position after it.
-pub type Varint = { value: u64, next: usize }
+type Varint = { value: u64, next: usize }
 
 /// The varint at `pos` in `b`; `None` if `b` ends inside it.
-pub fn get_varint(b: List[u8], pos: usize) -> Option[Varint] {
+fn get_varint(b: List[u8], pos: usize) -> Option[Varint] {
     if pos >= b.len() { return None }
     let first = b[pos]
     let n: usize = 1 << ((first >> (6 as u8)) as usize)
@@ -209,19 +209,19 @@ pub fn get_varint(b: List[u8], pos: usize) -> Option[Varint] {
 /// `payload` is the field section (PUSH_PROMISE: after the push id, which is `id`); for SETTINGS
 /// `settings` has the entries; for GOAWAY (a stream id, or a push id from a client), MAX_PUSH_ID
 /// and CANCEL_PUSH `id` is the varint they carry.
-pub type Frame = { kind: u64, payload: List[u8], id: u64, settings: List[Setting] }
+type Frame = { kind: u64, payload: List[u8], id: u64, settings: List[Setting] }
 
 /// One SETTINGS entry.
-pub type Setting = { id: u64, value: u64 }
+type Setting = { id: u64, value: u64 }
 
-pub type Step = | NeedMore | Got(f: Frame) | Chunk(data: List[u8]) | Fail(code: u64, why: String)
+type Step = | NeedMore | Got(f: Frame) | Chunk(data: List[u8]) | Fail(code: u64, why: String)
 
-fn fail(code: u64, why: str) -> Step { Fail(code, String.from(why)) }
+private fn fail(code: u64, why: str) -> Step { Fail(code, String.from(why)) }
 
-fn is_h2_only(k: u64) -> bool { k == 2 || k == 6 || k == 8 || k == 9 }
+private fn is_h2_only(k: u64) -> bool { k == 2 || k == 6 || k == 8 || k == 9 }
 
 /// An incremental frame decoder: `feed` bytes, call `next` until it says `NeedMore`.
-pub type Decoder = {
+type Decoder = {
     buf: List[u8],
     pos: usize,
     scope: u8,
@@ -236,7 +236,7 @@ pub type Decoder = {
 
 /// A decoder for a control stream (`CONTROL`) or a request stream (`REQUEST`); frames other than
 /// DATA over `max_payload` bytes are refused.
-pub fn decoder(scope: u8, max_payload: usize) -> Decoder {
+fn decoder(scope: u8, max_payload: usize) -> Decoder {
     Decoder(List.new(), 0, scope, max_payload, 0, 0, false)
 }
 
@@ -321,7 +321,7 @@ impl Decoder {
     }
 }
 
-fn parse_frame(kind: u64, payload: List[u8]) -> Step {
+private fn parse_frame(kind: u64, payload: List[u8]) -> Step {
     let mut f = Frame(kind, payload, 0, List.new())
     if kind == GOAWAY || kind == MAX_PUSH_ID || kind == CANCEL_PUSH {
         match get_varint(payload, 0) {
@@ -367,7 +367,7 @@ fn parse_frame(kind: u64, payload: List[u8]) -> Step {
 // ---- encoders ----
 
 /// A frame of type `kind` with `payload`.
-pub fn frame(kind: u64, payload: List[u8]) -> List[u8] {
+fn frame(kind: u64, payload: List[u8]) -> List[u8] {
     let mut out: List[u8] = List.new()
     put_varint(inout out, kind)
     put_varint(inout out, payload.len() as u64)
@@ -377,7 +377,7 @@ pub fn frame(kind: u64, payload: List[u8]) -> List[u8] {
 
 /// The header of a DATA frame of `len` bytes (write the bytes after it, without copying them
 /// into the frame).
-pub fn data_header(len: usize) -> List[u8] {
+fn data_header(len: usize) -> List[u8] {
     let mut out: List[u8] = List.new()
     put_varint(inout out, DATA)
     put_varint(inout out, len as u64)
@@ -385,13 +385,13 @@ pub fn data_header(len: usize) -> List[u8] {
 }
 
 /// DATA carrying `data`.
-pub fn data(data: List[u8]) -> List[u8] { frame(DATA, data) }
+fn data(data: List[u8]) -> List[u8] { frame(DATA, data) }
 
 /// HEADERS carrying a field section (from http/qpack).
-pub fn headers(section: List[u8]) -> List[u8] { frame(HEADERS, section) }
+fn headers(section: List[u8]) -> List[u8] { frame(HEADERS, section) }
 
 /// SETTINGS with `entries`.
-pub fn settings(entries: List[Setting]) -> List[u8] {
+fn settings(entries: List[Setting]) -> List[u8] {
     let mut p: List[u8] = List.new()
     for e in entries {
         put_varint(inout p, e.id)
@@ -402,16 +402,16 @@ pub fn settings(entries: List[Setting]) -> List[u8] {
 
 /// GOAWAY: a server's is the stream id of the first request it did not and will not process; a client's
 /// is a push id.
-pub fn goaway(id: u64) -> List[u8] { frame(GOAWAY, encode_varint(id)) }
+fn goaway(id: u64) -> List[u8] { frame(GOAWAY, encode_varint(id)) }
 
 /// MAX_PUSH_ID.
-pub fn max_push_id(id: u64) -> List[u8] { frame(MAX_PUSH_ID, encode_varint(id)) }
+fn max_push_id(id: u64) -> List[u8] { frame(MAX_PUSH_ID, encode_varint(id)) }
 
 /// CANCEL_PUSH.
-pub fn cancel_push(id: u64) -> List[u8] { frame(CANCEL_PUSH, encode_varint(id)) }
+fn cancel_push(id: u64) -> List[u8] { frame(CANCEL_PUSH, encode_varint(id)) }
 
 /// A reserved frame (`grease(n)` as its type) with `payload`: a peer must ignore it.
-pub fn grease_frame(n: u64, payload: List[u8]) -> List[u8] { frame(grease(n), payload) }
+fn grease_frame(n: u64, payload: List[u8]) -> List[u8] { frame(grease(n), payload) }
 
 /// The first bytes of a unidirectional stream: its type.
-pub fn stream_type(t: u64) -> List[u8] { encode_varint(t) }
+fn stream_type(t: u64) -> List[u8] { encode_varint(t) }
