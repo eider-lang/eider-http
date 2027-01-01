@@ -52,12 +52,12 @@ fn main() uses io, net, clock, threads {
     let port = net.local_addr(ls).unwrap().port
     let th = spawn(|| -> bool {
         let c = stream.accept_by(ls, time.after_ms(20000)).unwrap()
-        let a = read_until(c.fd.fd, "hello ")
+        let a = read_until(c.fd.raw(), "hello ")
         let by = time.after_ms(10000)
         while asked.get() < 2 && !by.expired() { time.sleep_ms(5) }
-        let z = sock.send_by(c.fd.fd, sys.lit("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"), time.after_ms(10000))
-        let b = read_until(c.fd.fd, "world")
-        sock.linger_close(c.fd.fd, time.after_ms(5000))
+        let z = sock.send_by(c.fd.raw(), sys.lit("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"), time.after_ms(10000))
+        let b = read_until(c.fd.raw(), "world")
+        sock.linger_close(c.fd.raw(), time.after_ms(5000))
         bytes.eq(b, sys.lit("world"))
     })
     let c = pool.new()
@@ -74,22 +74,22 @@ fn main() uses io, net, clock, threads {
     let port2 = net.local_addr(ls2).unwrap().port
     let th2 = spawn(|| -> () {
         let c = stream.accept_by(ls2, time.after_ms(20000)).unwrap()
-        let a = read_until(c.fd.fd, "\r\n\r\n")
-        let z = sock.send_by(c.fd.fd, sys.lit("HTTP/1.1 413 Content Too Large\r\n\r\n"), time.after_ms(10000))
-        sock.linger_close(c.fd.fd, time.after_ms(10000))
+        let a = read_until(c.fd.raw(), "\r\n\r\n")
+        let z = sock.send_by(c.fd.raw(), sys.lit("HTTP/1.1 413 Content Too Large\r\n\r\n"), time.after_ms(10000))
+        sock.linger_close(c.fd.raw(), time.after_ms(10000))
     })
     let s = stream.connect_by(net.ipv4(127, 0, 0, 1, port2), time.after_ms(10000)).unwrap()
-    let h = sock.send_by(s.fd, sys.lit("PUT /x HTTP/1.1\r\n\r\n"), time.after_ms(10000))
+    let h = sock.send_by(s.raw(), sys.lit("PUT /x HTTP/1.1\r\n\r\n"), time.after_ms(10000))
     let mut piece: List[u8] = List.new()
     for i in 0..65536 { piece.push(120) }
     let mut sent = 0
     for i in 0..10 {
-        if sock.send_by(s.fd, piece, time.after_ms(10000)) { sent += 1 }
+        if sock.send_by(s.raw(), piece, time.after_ms(10000)) { sent += 1 }
         time.sleep_ms(20)
     }
-    let line = String.from_bytes(bytes.slice(read_until(s.fd, "\r\n\r\n"), 0, 12)).unwrap()
+    let line = String.from_bytes(bytes.slice(read_until(s.raw(), "\r\n\r\n"), 0, 12)).unwrap()
     print("pieces sent: {sent}, then read: {line}")
-    fd.close(s.fd)
+    fd.close(s.raw())
     th2.join()
 
     // a peer that never stops sending does not hold the close past its deadline
@@ -98,13 +98,13 @@ fn main() uses io, net, clock, threads {
     let th3 = spawn(|| -> bool {
         let c = stream.accept_by(ls3, time.after_ms(20000)).unwrap()
         let t0 = time.mono_ms()
-        sock.linger_close(c.fd.fd, time.after_ms(300))
+        sock.linger_close(c.fd.raw(), time.after_ms(300))
         time.mono_ms() - t0 < 5000
     })
     let f = stream.connect_by(net.ipv4(127, 0, 0, 1, port3), time.after_ms(10000)).unwrap()
     let end = time.after_ms(10000)
-    while !end.expired() && sock.send_by(f.fd, piece, end) {}
-    fd.close(f.fd)
+    while !end.expired() && sock.send_by(f.raw(), piece, end) {}
+    fd.close(f.raw())
     let quick = th3.join()
     print("closed by the deadline: {quick}")
 }

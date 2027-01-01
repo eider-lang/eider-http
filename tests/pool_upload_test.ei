@@ -181,7 +181,7 @@ fn raw(label: str, until: str, answer: str, s: pool.Source) uses io, net, clock,
         let c = stream.accept_by(ls, time.after_ms(20000)).unwrap()
         let mut got: List[u8] = List.new()
         while bytes.find(got, sys.lit(until), 0).is_none() {
-            match fd.read_by(c.fd.fd, 4096, time.after_ms(10000)) {
+            match fd.read_by(c.fd.raw(), 4096, time.after_ms(10000)) {
                 Ok(Some(b)) => {
                     if b.len() == 0 { break }
                     bytes.append(inout got, b)
@@ -189,9 +189,9 @@ fn raw(label: str, until: str, answer: str, s: pool.Source) uses io, net, clock,
                 _ => { break }
             }
         }
-        let z = sock.send_by(c.fd.fd, sys.lit(answer), time.after_ms(10000))
+        let z = sock.send_by(c.fd.raw(), sys.lit(answer), time.after_ms(10000))
         // what still comes is dropped until the client closes
-        sock.linger_close(c.fd.fd, time.after_ms(5000))
+        sock.linger_close(c.fd.raw(), time.after_ms(5000))
         got
     })
     let c = pool.new()
@@ -222,18 +222,18 @@ fn main() uses io, net, clock, threads, fs {
     let port = net.local_addr(ls).unwrap().port
     let th = spawn(|| -> bool {
         let c = stream.accept_by(ls, time.after_ms(20000)).unwrap()
-        let a = sock.send_by(c.fd.fd, sys.lit("HTTP/1.1 100 Continue\r\n\r\n"), time.after_ms(1000))
+        let a = sock.send_by(c.fd.raw(), sys.lit("HTTP/1.1 100 Continue\r\n\r\n"), time.after_ms(1000))
         time.sleep_ms(100)
         let mut seen: usize = 0
         while seen < 600 {
-            match fd.read_by(c.fd.fd, 4096, time.after_ms(5000)) {
+            match fd.read_by(c.fd.raw(), 4096, time.after_ms(5000)) {
                 Ok(Some(b)) => { if b.len() == 0 { return false }
                     seen += b.len() }
                 _ => { return false }
             }
         }
-        let z = sock.send_by(c.fd.fd, sys.lit("HTTP/1.1 403 Forbidden\r\nContent-Length: 2\r\n\r\nno"), time.after_ms(1000))
-        sock.linger_close(c.fd.fd, time.after_ms(5000))
+        let z = sock.send_by(c.fd.raw(), sys.lit("HTTP/1.1 403 Forbidden\r\nContent-Length: 2\r\n\r\nno"), time.after_ms(1000))
+        sock.linger_close(c.fd.raw(), time.after_ms(5000))
         true
     })
     let c = pool.new()
