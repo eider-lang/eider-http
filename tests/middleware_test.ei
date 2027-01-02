@@ -4,7 +4,6 @@
 // sleeps), CORS preflights and responses, bearer and basic authentication, and the
 // Prometheus exposition text.
 
-import core.sys
 import std.bytes
 import std.encoding
 import std.io
@@ -21,7 +20,7 @@ import http.middleware
 import http.metrics
 import http.trace
 
-fn lit(s: str) -> List[u8] { sys.lit(s) }
+fn lit(s: str) -> List[u8] { s.bytes() }
 
 fn toks1(a: str) -> List[List[u8]] {
     let mut out: List[List[u8]] = List.new()

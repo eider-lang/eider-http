@@ -9,7 +9,7 @@ import std.io
 import http
 import http.cookie
 
-fn lit(s: str) -> List[u8] { sys.lit(s) }
+fn lit(s: str) -> List[u8] { s.bytes() }
 
 fn show_pairs(ps: List[http.Header]) uses io {
     let mut o = String.from("")

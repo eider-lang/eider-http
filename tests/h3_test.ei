@@ -28,7 +28,7 @@ fn hx(b: List[u8]) -> String { encoding.hex(b) }
 fn unhex(s: str) -> List[u8] {
     let mut out: List[u8] = List.new()
     let mut hi: i32 = -1
-    for c in sys.lit(s) {
+    for c in s.bytes() {
         let v: i32 = if c >= 48 && c <= 57 { (c as i32) - 48 } else if c >= 97 && c <= 102 { (c as i32) - 87 } else { -1 }
         if v < 0 { continue }
         if hi < 0 {
@@ -44,7 +44,7 @@ fn unhex(s: str) -> List[u8] {
 fn txt(b: List[u8]) -> String { sys.to_string(b) }
 
 /// "name=value|name=value": a field list (the first = of each splits it)
-fn fl(spec: str) -> List[http.Header] { fl_b(sys.lit(spec)) }
+fn fl(spec: str) -> List[http.Header] { fl_b(spec.bytes()) }
 
 fn fl_b(spec: List[u8]) -> List[http.Header] {
     let mut out: List[http.Header] = List.new()

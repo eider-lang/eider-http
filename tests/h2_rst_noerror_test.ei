@@ -14,7 +14,7 @@ import http.transport
 
 fn say(s: String) uses io { io.errln(s.bytes()) }
 
-fn lit(s: str) -> List[u8] { sys.lit(s) }
+fn lit(s: str) -> List[u8] { s.bytes() }
 
 fn request() -> List[http.Header] {
     let mut r: List[http.Header] = List.new()

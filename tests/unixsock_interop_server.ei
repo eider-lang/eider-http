@@ -7,7 +7,6 @@
 // (octal, e.g. 600) the socket file gets it. A second listener on TCP 127.0.0.1 requires a PROXY header (v1 or v2)
 // from 127.0.0.0/8. Prints `listening <tcp port>` once both are up.
 
-import core.sys
 import std.bytes
 import std.env
 import std.io
@@ -21,7 +20,7 @@ import http.proxyproto
 import http.server
 import http.unixsock
 
-fn lit(s: str) -> List[u8] { sys.lit(s) }
+fn lit(s: str) -> List[u8] { s.bytes() }
 
 fn octal(s: List[u8]) -> u32 {
     let mut v: u32 = 0

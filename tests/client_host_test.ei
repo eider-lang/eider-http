@@ -3,7 +3,6 @@
 // re-resolving when a Conn reconnects, the Host header, and host names that must be refused
 // before anything is resolved or sent. Loopback only ("localhost" is read from /etc/hosts).
 
-import core.sys
 import std.bytes
 import std.io
 import std.ioerror
@@ -15,7 +14,7 @@ import http.client
 import http.server
 import http.router
 
-fn lit(s: str) -> List[u8] { sys.lit(s) }
+fn lit(s: str) -> List[u8] { s.bytes() }
 
 fn main() uses io, net, clock, threads {
     let mut r = router.new()

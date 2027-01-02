@@ -12,7 +12,7 @@ import http.hpack
 fn unhex(s: str) -> List[u8] {
     let mut out: List[u8] = List.new()
     let mut hi: i32 = -1
-    for c in sys.lit(s) {
+    for c in s.bytes() {
         let v: i32 = if c >= 48 && c <= 57 { (c as i32) - 48 } else if c >= 97 && c <= 102 { (c as i32) - 87 } else { -1 }
         if v < 0 { continue }
         if hi < 0 {
@@ -80,7 +80,7 @@ fn decode(inout d: hpack.Decoder, label: str, hex: str) uses io {
     }
 }
 
-fn hs(name: str, value: str) -> http.Header { http.Header(sys.lit(name), sys.lit(value)) }
+fn hs(name: str, value: str) -> http.Header { http.Header(name.bytes(), value.bytes()) }
 
 fn hexs(b: List[u8]) -> String { encoding.hex(b) }
 
@@ -216,10 +216,10 @@ fn main() uses io {
             Err(e) => { say(msg("  error at byte ", i.to_string())) }
         }
     }
-    say(hexs(hpack.huffman_encode(t, sys.lit("www.example.com"))))
-    say(hexs(hpack.huffman_encode(t, sys.lit("no-cache"))))
-    say(hexs(hpack.huffman_encode(t, sys.lit("custom-key"))))
-    say(hexs(hpack.huffman_encode(t, sys.lit("custom-value"))))
+    say(hexs(hpack.huffman_encode(t, "www.example.com".bytes())))
+    say(hexs(hpack.huffman_encode(t, "no-cache".bytes())))
+    say(hexs(hpack.huffman_encode(t, "custom-key".bytes())))
+    say(hexs(hpack.huffman_encode(t, "custom-value".bytes())))
     for bad in List["ff", "ffffffff", "fffffffc", "7fffffffff", "0f", "ffffffffffffff"] {
         match hpack.huffman_decode(t, unhex(bad), 100) {
             Ok(x) => { say(msg("  accepted as ", txt(x))) }
@@ -297,15 +297,15 @@ fn main() uses io {
                     seed = seed *% 6364136223846793005 +% 1442695040888963407
                     v.push(((seed >> (33 as u64)) % 256) as u8)
                 }
-                if pick == 0 { fs.push(http.Header(sys.lit(":method"), sys.lit("GET"))) }
-                else if pick == 1 { fs.push(http.Header(sys.lit("authorization"), v)) }
-                else if pick == 2 { fs.push(http.Header(sys.lit("cookie"), v)) }
-                else if pick == 3 { fs.push(http.Header(sys.lit("x-a"), v)) }
-                else if pick == 4 { fs.push(http.Header(sys.lit("x-b"), sys.lit("same"))) }
-                else if pick == 5 { fs.push(http.Header(sys.lit("content-type"), v)) }
+                if pick == 0 { fs.push(http.Header(":method".bytes(), "GET".bytes())) }
+                else if pick == 1 { fs.push(http.Header("authorization".bytes(), v)) }
+                else if pick == 2 { fs.push(http.Header("cookie".bytes(), v)) }
+                else if pick == 3 { fs.push(http.Header("x-a".bytes(), v)) }
+                else if pick == 4 { fs.push(http.Header("x-b".bytes(), "same".bytes())) }
+                else if pick == 5 { fs.push(http.Header("content-type".bytes(), v)) }
                 else if pick == 6 { fs.push(http.Header(v, v)) }
-                else if pick == 7 { fs.push(http.Header(sys.lit(":path"), v)) }
-                else { fs.push(http.Header(sys.lit("x-long"), List.filled(97 as u8, 300))) }
+                else if pick == 7 { fs.push(http.Header(":path".bytes(), v)) }
+                else { fs.push(http.Header("x-long".bytes(), List.filled(97 as u8, 300))) }
             }
             if round == 100 { a.set_limit(cap / 2) }
             if round == 101 { z.set_limit(cap / 2) }

@@ -27,25 +27,25 @@ type Client = { h: http.Handler, headers: List[http.Header], peer: List[u8] }
 /// A client for `h` that behaves like a connection from `127.0.0.1`.
 fn client(h: http.Handler) -> Client {
     let mut hs: List[http.Header] = List.new()
-    hs.push(http.Header(sys.lit("Host"), sys.lit("test.invalid")))
-    Client(h, hs, sys.lit("127.0.0.1"))
+    hs.push(http.Header("Host".bytes(), "test.invalid".bytes()))
+    Client(h, hs, "127.0.0.1".bytes())
 }
 
 impl Client {
     /// The client with one more default header (replacing one of the same name).
     fn with_header(self, name: str, value: str) -> Client {
-        let mut hs = http.without(self.headers, sys.lit(name))
-        hs.push(http.Header(sys.lit(name), sys.lit(value)))
+        let mut hs = http.without(self.headers, name.bytes())
+        hs.push(http.Header(name.bytes(), value.bytes()))
         Client(self.h, hs, self.peer)
     }
 
     /// The client acting as the peer address `addr` (what `Request.peer` holds).
-    fn from_peer(self, addr: str) -> Client { Client(self.h, self.headers, sys.lit(addr)) }
+    fn from_peer(self, addr: str) -> Client { Client(self.h, self.headers, addr.bytes()) }
 
     /// Send a request: `headers` are added to the default ones (replacing the same name),
     /// `body` is the whole body, with a Content-Length when it is not empty.
     fn send(self, method: str, target: str, headers: List[http.Header], body: List[u8]) -> http.Response uses io {
-        let mut req = http.request(method, sys.lit(target))
+        let mut req = http.request(method, target.bytes())
         req.peer = self.peer
         for h in self.headers { req.headers.push(h) }
         for h in headers {
@@ -53,22 +53,22 @@ impl Client {
             req.headers.push(h)
         }
         if body.len() > 0 {
-            req.headers = http.without(req.headers, sys.lit("Content-Length"))
-            req.headers.push(http.Header(sys.lit("Content-Length"), bytes.from_u64(body.len() as u64)))
+            req.headers = http.without(req.headers, "Content-Length".bytes())
+            req.headers.push(http.Header("Content-Length".bytes(), bytes.from_u64(body.len() as u64)))
         }
         req.body = body
-        match http.write_request(req, sys.lit("test.invalid"), true) {
+        match http.write_request(req, "test.invalid".bytes(), true) {
             Ok(_) => {}
             Err(why) => {
-                io.errln(bytes.concat(sys.lit("testing: the request is not valid HTTP: "), why.bytes()))
+                io.errln(bytes.concat("testing: the request is not valid HTTP: ".bytes(), why.bytes()))
                 panic("testing: invalid request")
             }
         }
         let resp = self.h(req)
-        match http.write_response(resp, method == "HEAD", true, sys.lit("Thu, 01 Jan 1970 00:00:00 GMT")) {
+        match http.write_response(resp, method == "HEAD", true, "Thu, 01 Jan 1970 00:00:00 GMT".bytes()) {
             Ok(_) => {}
             Err(why) => {
-                io.errln(bytes.concat(sys.lit("testing: the handler's response can't be sent: "), why.bytes()))
+                io.errln(bytes.concat("testing: the handler's response can't be sent: ".bytes(), why.bytes()))
                 panic("testing: unsendable response")
             }
         }
@@ -89,18 +89,18 @@ impl Client {
 
     /// POST a JSON text.
     fn post_json(self, target: str, body: str) -> http.Response uses io {
-        self.post(target, "application/json", sys.lit(body))
+        self.post(target, "application/json", body.bytes())
     }
 }
 
 private fn ctype(content_type: str) -> List[http.Header] {
     let mut hs: List[http.Header] = List.new()
-    hs.push(http.Header(sys.lit("Content-Type"), sys.lit(content_type)))
+    hs.push(http.Header("Content-Type".bytes(), content_type.bytes()))
     hs
 }
 
 /// A response header by name (case-insensitive).
-fn header(r: http.Response, name: str) -> Option[List[u8]] { http.find(r.headers, sys.lit(name)) }
+fn header(r: http.Response, name: str) -> Option[List[u8]] { http.find(r.headers, name.bytes()) }
 
 /// The body as text.
 fn text(r: http.Response) -> String { sys.to_string(r.body) }
@@ -109,8 +109,8 @@ fn text(r: http.Response) -> String { sys.to_string(r.body) }
 fn is(r: http.Response, status: i32, content_type: str) -> bool {
     if r.status != status { return false }
     if content_type.len() == 0 { return true }
-    match http.find(r.headers, sys.lit("Content-Type")) {
-        Some(v) => bytes.eq(http.media_type(v), sys.lit(content_type))
+    match http.find(r.headers, "Content-Type".bytes()) {
+        Some(v) => bytes.eq(http.media_type(v), content_type.bytes())
         None => false
     }
 }

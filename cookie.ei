@@ -31,7 +31,6 @@
 //! Not here: a public suffix list (the client's jar, http/cookiejar, has the consequences), and the
 //! `Cookie2`/`Set-Cookie2` headers of RFC 2965.
 
-import core.sys
 import std.bytes
 import std.encoding
 import crypto
@@ -62,17 +61,17 @@ fn new(name: List[u8], value: List[u8]) -> Cookie {
 }
 
 /// `new` from text.
-fn text(name: str, value: str) -> Cookie { new(sys.lit(name), sys.lit(value)) }
+fn text(name: str, value: str) -> Cookie { new(name.bytes(), value.bytes()) }
 
 impl Cookie {
     /// Sets `Path`.
     fn path(self, p: str) -> Cookie {
-        Cookie(self.name, self.value, Some(sys.lit(p)), self.domain, self.max_age, self.expires, self.secure, self.http_only, self.same_site, self.partitioned)
+        Cookie(self.name, self.value, Some(p.bytes()), self.domain, self.max_age, self.expires, self.secure, self.http_only, self.same_site, self.partitioned)
     }
 
     /// Sets `Domain` (the cookie goes to subdomains too).
     fn domain(self, d: str) -> Cookie {
-        Cookie(self.name, self.value, self.path, Some(sys.lit(d)), self.max_age, self.expires, self.secure, self.http_only, self.same_site, self.partitioned)
+        Cookie(self.name, self.value, self.path, Some(d.bytes()), self.max_age, self.expires, self.secure, self.http_only, self.same_site, self.partitioned)
     }
 
     /// Sets `Max-Age` (seconds).
@@ -157,7 +156,7 @@ private fn domain_ok(v: List[u8]) -> bool {
 }
 
 private fn has_prefix_ci(name: List[u8], p: str) -> bool {
-    let q = sys.lit(p)
+    let q = p.bytes()
     name.len() >= q.len() && http.eq_ci(bytes.slice(name, 0, q.len()), q)
 }
 
@@ -183,7 +182,7 @@ private fn check_rules(c: Cookie) -> Result[(), String] {
 
 private fn put(out: List[u8], a: str, v: List[u8]) -> List[u8] {
     let mut o = out.copy()
-    bytes.append(inout o, sys.lit(a))
+    bytes.append(inout o, a.bytes())
     bytes.append(inout o, v)
     o
 }
@@ -235,7 +234,7 @@ fn build(c: Cookie) -> Result[List[u8], String] {
 /// Adds `Set-Cookie: <build(c)>` to `r` (a response may carry many). Err (and no header) when `build` refuses.
 fn add(inout r: http.Response, c: Cookie) -> Result[(), String] {
     let v = build(c)?
-    r.headers.push(http.Header(sys.lit("Set-Cookie"), v))
+    r.headers.push(http.Header("Set-Cookie".bytes(), v))
     Ok(())
 }
 
@@ -252,7 +251,7 @@ private fn month_of(t: List[u8]) -> i64 {
     let mut i: i64 = 0
     for n in names {
         i += 1
-        if bytes.eq(m, sys.lit(n)) { return i }
+        if bytes.eq(m, n.bytes()) { return i }
     }
     0
 }
@@ -402,32 +401,32 @@ fn parse_set_cookie(line: List[u8]) -> Result[Cookie, String] {
                     None => {}
                 }
                 if av.len() > 1024 { continue }
-                if bytes.eq(an, sys.lit("path")) {
+                if bytes.eq(an, "path".bytes()) {
                     c.path = if av.len() > 0 && av[0] == 47 { Some(av) } else { None }
-                } else if bytes.eq(an, sys.lit("domain")) {
+                } else if bytes.eq(an, "domain".bytes()) {
                     let d = http.lower(if av.len() > 0 && av[0] == 46 { bytes.slice(av, 1, av.len()) } else { av })
                     c.domain = if domain_ok(d) { Some(d) } else { None }
-                } else if bytes.eq(an, sys.lit("max-age")) {
+                } else if bytes.eq(an, "max-age".bytes()) {
                     match parse_max_age(av) {
                         Some(m) => { c.max_age = Some(m) }
                         None => {}
                     }
-                } else if bytes.eq(an, sys.lit("expires")) {
+                } else if bytes.eq(an, "expires".bytes()) {
                     match parse_date(av) {
                         Some(t) => { c.expires = Some(t) }
                         None => {}
                     }
-                } else if bytes.eq(an, sys.lit("secure")) {
+                } else if bytes.eq(an, "secure".bytes()) {
                     c.secure = true
-                } else if bytes.eq(an, sys.lit("httponly")) {
+                } else if bytes.eq(an, "httponly".bytes()) {
                     c.http_only = true
-                } else if bytes.eq(an, sys.lit("partitioned")) {
+                } else if bytes.eq(an, "partitioned".bytes()) {
                     c.partitioned = true
-                } else if bytes.eq(an, sys.lit("samesite")) {
+                } else if bytes.eq(an, "samesite".bytes()) {
                     let s = http.lower(av)
-                    if bytes.eq(s, sys.lit("lax")) { c.same_site = SsLax }
-                    else if bytes.eq(s, sys.lit("strict")) { c.same_site = SsStrict }
-                    else if bytes.eq(s, sys.lit("none")) { c.same_site = SsNone }
+                    if bytes.eq(s, "lax".bytes()) { c.same_site = SsLax }
+                    else if bytes.eq(s, "strict".bytes()) { c.same_site = SsStrict }
+                    else if bytes.eq(s, "none".bytes()) { c.same_site = SsNone }
                     else { c.same_site = SsUnset }
                 }
             }
@@ -493,7 +492,7 @@ fn request_cookies(q: http.Request) -> List[http.Header] { cookies_of(q.headers)
 /// The value of the first cookie called `name` in the request (the first wins: browsers send the
 /// most specific path first), quotes kept.
 fn request_cookie(q: http.Request, name: str) -> Option[List[u8]] {
-    http.find(request_cookies(q), sys.lit(name))
+    http.find(request_cookies(q), name.bytes())
 }
 
 /// A `Cookie` header value from (name, value) pairs: `a=1; b=2`. Err for a pair that is not a valid
@@ -503,7 +502,7 @@ fn cookie_header(pairs: List[http.Header]) -> Result[List[u8], String] {
     for p in pairs {
         if !valid_name(p.name) { return Err(String.from("cookie: the name is not a token")) }
         if !valid_value(p.value) { return Err(String.from("cookie: the value has a byte that is not allowed")) }
-        if out.len() > 0 { bytes.append(inout out, sys.lit("; ")) }
+        if out.len() > 0 { bytes.append(inout out, "; ".bytes()) }
         bytes.append(inout out, p.name)
         out.push(61)
         bytes.append(inout out, p.value)
@@ -603,7 +602,7 @@ impl SignedJar {
     /// The verified value of the request's cookie `name`; None when it is absent or does not verify.
     fn get(self, q: http.Request, name: str) -> Option[Opened] {
         match request_cookie(q, name) {
-            Some(v) => self.verify(sys.lit(name), v)
+            Some(v) => self.verify(name.bytes(), v)
             None => None
         }
     }
@@ -686,7 +685,7 @@ impl PrivateJar {
     /// The decrypted value of the request's cookie `name`; None when it is absent or does not authenticate.
     fn get(self, q: http.Request, name: str) -> Option[Opened] {
         match request_cookie(q, name) {
-            Some(v) => self.decrypt(sys.lit(name), v)
+            Some(v) => self.decrypt(name.bytes(), v)
             None => None
         }
     }

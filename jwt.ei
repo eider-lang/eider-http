@@ -32,7 +32,6 @@
 //! policy is the application's). Time is a parameter of `verify_at` (the tests); `verify`
 //! reads the clock.
 
-import core.sys
 import std.bytes
 import std.encoding
 import std.time
@@ -66,7 +65,7 @@ fn alg_name(a: Alg) -> str {
 fn alg_of(name: List[u8]) -> Option[Alg] {
     let all = [HS256, HS384, HS512, RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384, EdDSA]
     for a in all {
-        if http_eq(name, sys.lit(alg_name(a))) { return Some(a) }
+        if http_eq(name, alg_name(a).bytes()) { return Some(a) }
     }
     None
 }
@@ -149,14 +148,14 @@ impl KeySet {
     /// The set with `key` added under `kid` ("": no id).
     fn add(self, kid: str, key: Key) -> KeySet {
         let mut ks = self.keys.copy()
-        ks.push(KeyEntry(sys.lit(kid), None, key))
+        ks.push(KeyEntry(kid.bytes(), None, key))
         KeySet(ks)
     }
 
     /// The set with `key` added under `kid`, usable only with `alg`.
     fn add_for(self, kid: str, alg: Alg, key: Key) -> KeySet {
         let mut ks = self.keys.copy()
-        ks.push(KeyEntry(sys.lit(kid), Some(alg), key))
+        ks.push(KeyEntry(kid.bytes(), Some(alg), key))
         KeySet(ks)
     }
 
@@ -215,7 +214,7 @@ fn parse_jwks(src: List[u8], allow_oct: bool) -> Result[KeySet, String] {
             None => { return Err(String.from("a JWK has no kty")) }
         }
         match jstr(doc, j, "use") {
-            Some(u) => { if bytes.eq(u, sys.lit("enc")) { continue } }
+            Some(u) => { if bytes.eq(u, "enc".bytes()) { continue } }
             None => {}
         }
         let kid = match jstr(doc, j, "kid") {
@@ -233,7 +232,7 @@ fn parse_jwks(src: List[u8], allow_oct: bool) -> Result[KeySet, String] {
             }
             None => {}
         }
-        let key: Key = if bytes.eq(kty, sys.lit("RSA")) {
+        let key: Key = if bytes.eq(kty, "RSA".bytes()) {
             let nb = match jstr(doc, j, "n") {
                 Some(x) => x
                 None => { return Err(String.from("an RSA JWK has no n")) }
@@ -254,12 +253,12 @@ fn parse_jwks(src: List[u8], allow_oct: bool) -> Result[KeySet, String] {
                 Ok(k) => Rsa(k)
                 Err(_) => { return Err(String.from("an RSA JWK is not a usable key (2048 bits or more)")) }
             }
-        } else if bytes.eq(kty, sys.lit("EC")) {
+        } else if bytes.eq(kty, "EC".bytes()) {
             let crv = match jstr(doc, j, "crv") {
                 Some(x) => x
                 None => { return Err(String.from("an EC JWK has no crv")) }
             }
-            let curve = if bytes.eq(crv, sys.lit("P-256")) { crypto.P256 } else if bytes.eq(crv, sys.lit("P-384")) { crypto.P384 } else { continue }
+            let curve = if bytes.eq(crv, "P-256".bytes()) { crypto.P256 } else if bytes.eq(crv, "P-384".bytes()) { crypto.P384 } else { continue }
             let size = crypto.ec_scalar_len(curve)
             let xb = match jstr(doc, j, "x") {
                 Some(x) => x
@@ -286,12 +285,12 @@ fn parse_jwks(src: List[u8], allow_oct: bool) -> Result[KeySet, String] {
                 Ok(k) => Ec(k)
                 Err(_) => { return Err(String.from("an EC JWK is not a point on its curve")) }
             }
-        } else if bytes.eq(kty, sys.lit("OKP")) {
+        } else if bytes.eq(kty, "OKP".bytes()) {
             let crv = match jstr(doc, j, "crv") {
                 Some(x) => x
                 None => { return Err(String.from("an OKP JWK has no crv")) }
             }
-            if !bytes.eq(crv, sys.lit("Ed25519")) { continue }
+            if !bytes.eq(crv, "Ed25519".bytes()) { continue }
             let xb = match jstr(doc, j, "x") {
                 Some(x) => x
                 None => { return Err(String.from("an OKP JWK has no x")) }
@@ -304,7 +303,7 @@ fn parse_jwks(src: List[u8], allow_oct: bool) -> Result[KeySet, String] {
                 Ok(k) => Ed25519(k)
                 Err(_) => { return Err(String.from("an Ed25519 JWK is not a key")) }
             }
-        } else if bytes.eq(kty, sys.lit("oct")) {
+        } else if bytes.eq(kty, "oct".bytes()) {
             if !allow_oct { continue }
             let kb = match jstr(doc, j, "k") {
                 Some(x) => x
@@ -446,7 +445,7 @@ impl Claims {
 
     /// Whether the token carries `scope`.
     fn has_scope(self, scope: str) -> bool {
-        let want = sys.lit(scope)
+        let want = scope.bytes()
         for s in self.scopes() {
             if bytes.eq(s, want) { return true }
         }
@@ -697,7 +696,7 @@ type ClaimSet = { members: List[List[u8]] }
 fn claims() -> ClaimSet { ClaimSet(List.new()) }
 
 private fn member(name: str, value: List[u8]) -> List[u8] {
-    let mut m = json.quote(sys.lit(name))
+    let mut m = json.quote(name.bytes())
     m.push(58)
     bytes.append(inout m, value)
     m
@@ -724,7 +723,7 @@ impl ClaimSet {
         for s in values { parts.push(json.quote(s)) }
         let mut arr: List[u8] = List.new()
         arr.push(91)
-        bytes.append(inout arr, bytes.join(parts, sys.lit(",")))
+        bytes.append(inout arr, bytes.join(parts, ",".bytes()))
         arr.push(93)
         let mut m = self.members.copy()
         m.push(member(name, arr))
@@ -735,7 +734,7 @@ impl ClaimSet {
     fn json(self) -> List[u8] {
         let mut out: List[u8] = List.new()
         out.push(123)
-        bytes.append(inout out, bytes.join(self.members, sys.lit(",")))
+        bytes.append(inout out, bytes.join(self.members, ",".bytes()))
         out.push(125)
         out
     }
@@ -746,11 +745,11 @@ impl ClaimSet {
 /// is `{"alg":"..","typ":"JWT"[,"kid":".."]}`.
 fn sign(a: Alg, key: SigningKey, kid: List[u8], payload: List[u8]) -> Result[List[u8], String] uses io {
     if !signing_allows(key, a) { return Err(String.from("the key does not fit the algorithm")) }
-    let mut h = sys.lit(r#"{"alg":""#)
-    bytes.append(inout h, sys.lit(alg_name(a)))
-    bytes.append(inout h, sys.lit(r#"","typ":"JWT""#))
+    let mut h = (r#"{"alg":""#).bytes()
+    bytes.append(inout h, alg_name(a).bytes())
+    bytes.append(inout h, (r#"","typ":"JWT""#).bytes())
     if kid.len() > 0 {
-        bytes.append(inout h, sys.lit(r#","kid":"#))
+        bytes.append(inout h, (r#","kid":"#).bytes())
         bytes.append(inout h, json.quote(kid))
     }
     h.push(125)

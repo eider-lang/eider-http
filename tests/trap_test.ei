@@ -4,7 +4,6 @@
 // connection; middleware.recover gives the same one layer inside the metrics and access log.
 // Over loopback on an ephemeral port; no sleeps.
 
-import core.sys
 import std.bytes
 import std.fd
 import std.io
@@ -24,11 +23,11 @@ import http.router
 import http.middleware
 import http.metrics
 
-fn lit(s: str) -> List[u8] { sys.lit(s) }
+fn lit(s: str) -> List[u8] { s.bytes() }
 
 fn wire(s: str) -> List[u8] {
     let mut out: List[u8] = List.new()
-    for c in sys.lit(s) {
+    for c in s.bytes() {
         if c == 10 {
             out.push(13)
             out.push(10)

@@ -24,7 +24,7 @@ import http.pool
 import http.sock
 import http.cookiejar
 
-fn lit(s: str) -> List[u8] { sys.lit(s) }
+fn lit(s: str) -> List[u8] { s.bytes() }
 
 fn num(n: i64) -> String { String.from_int(n) }
 

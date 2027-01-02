@@ -21,7 +21,7 @@ import http.pool
 import http.secure
 import http.sock
 
-fn lit(s: str) -> List[u8] { sys.lit(s) }
+fn lit(s: str) -> List[u8] { s.bytes() }
 
 fn num(n: i64) -> String { String.from_int(n) }
 
@@ -228,7 +228,7 @@ fn silent() uses io, net, clock, threads, fs {
     print("-- a token")
     let ls = net.listener(net.ipv4(127, 0, 0, 1, 0), true).unwrap()
     let port = net.local_addr(ls).unwrap().port
-    let trust = secure.client_roots_pem(fs.read(sys.lit("tests/pki/root.pem")).unwrap()).unwrap()
+    let trust = secure.client_roots_pem(fs.read("tests/pki/root.pem".bytes()).unwrap()).unwrap()
     let c = pool.new().with_tls(trust)
     let quiet = pool.call("GET", url("http", port, "/x")).with_timeout(time.seconds(20))
     stopped("no head", c, quiet)
@@ -342,7 +342,7 @@ const BIG: i32 = 300000
 fn endless(d: http.Duplex) uses io, clock {
     let send = d.send
     let stopping = d.stopping
-    let x = send(sys.lit("tick"))
+    let x = send("tick".bytes())
     let dl = time.after_ms(20000)
     while !stopping() && !dl.expired() { time.sleep_ms(10) }
 }
@@ -391,7 +391,7 @@ fn served(label: str, h2on: bool) uses io, net, clock, threads, fs {
     let t = tok
     let th = spawn(|| -> server.Stats { srv.serve(h, t).unwrap() })
     let port = srv.port()
-    let trust = secure.client_roots_pem(fs.read(sys.lit("tests/pki/root.pem")).unwrap()).unwrap()
+    let trust = secure.client_roots_pem(fs.read("tests/pki/root.pem".bytes()).unwrap()).unwrap()
     let c = pool.new().with_tls(trust)
 
     let o = c.open(pool.call("GET", url("https", port, "/big"))).unwrap()

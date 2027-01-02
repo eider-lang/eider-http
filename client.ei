@@ -133,7 +133,7 @@ impl Conn {
         }
         let mut sent = req.copy()
         if decode && self.decode.is_some() && sent.header("accept-encoding").is_none() {
-            sent.set_header("Accept-Encoding", sys.lit("gzip, deflate, zstd"))
+            sent.set_header("Accept-Encoding", "gzip, deflate, zstd".bytes())
         }
         match req.stream {
             Some(body) => {
@@ -186,7 +186,7 @@ impl Conn {
                 None => {}
             }
             // (chunked: an empty chunk is the end)
-            let wire = if size.is_some() { b } else if b.len() == 0 { sys.lit("0\r\n\r\n") } else { http.chunk(b) }
+            let wire = if size.is_some() { b } else if b.len() == 0 { "0\r\n\r\n".bytes() } else { http.chunk(b) }
             if wire.len() > 0 && !self.transport().send_by(wire, by) {
                 // the server may have refused the rest and closed: its answer says more than our error
                 if self.answered(time.after_ms(1000)).unwrap_or(false) { return Ok(true) }
@@ -205,7 +205,7 @@ impl Conn {
             Some(b) => {
                 if b.len() == 0 { return Err(ioerror.new(ioerror.UnexpectedEof, "connection closed before a response")) }
                 self.parser.feed(b)
-                Ok(!bytes.starts_with(b, sys.lit("HTTP/1.1 1")))
+                Ok(!bytes.starts_with(b, "HTTP/1.1 1".bytes()))
             }
             None => Ok(false)
         }
@@ -229,7 +229,7 @@ impl Conn {
     }
 
     fn response_of(inout self, req: http.Request, early: bool, dl: time.Deadline) -> Result[http.Response, ioerror.Error] uses net, io, clock {
-        let head = req.method.len() == 4 && bytes.eq(req.method, sys.lit("HEAD"))
+        let head = req.method.len() == 4 && bytes.eq(req.method, "HEAD".bytes())
         while true {
             if head { self.parser.expect_no_body() }
             match self.read_one(dl) {
@@ -277,7 +277,7 @@ impl Conn {
 
     fn head_of(inout self, req: http.Request, max_body: usize, early: bool, dl: time.Deadline) -> Result[http.Response, ioerror.Error] uses net, io, clock {
         self.parser.stream_body(max_body)
-        let head = req.method.len() == 4 && bytes.eq(req.method, sys.lit("HEAD"))
+        let head = req.method.len() == 4 && bytes.eq(req.method, "HEAD".bytes())
         while true {
             if head { self.parser.expect_no_body() }
             match self.read_one(dl) {
@@ -433,13 +433,13 @@ fn fetch(a: net.Addr, req: http.Request, dl: time.Deadline) -> Result[http.Respo
 
 /// GET `target` (one-shot).
 fn get(a: net.Addr, target: str, dl: time.Deadline) -> Result[http.Response, ioerror.Error] uses net, io, clock {
-    fetch(a, http.request("GET", sys.lit(target)), dl)
+    fetch(a, http.request("GET", target.bytes()), dl)
 }
 
 /// POST `body` with `content_type` to `target` (one-shot).
 fn post(a: net.Addr, target: str, content_type: str, body: List[u8], dl: time.Deadline) -> Result[http.Response, ioerror.Error] uses net, io, clock {
-    let mut r = http.request("POST", sys.lit(target))
-    r.set_header("Content-Type", sys.lit(content_type))
+    let mut r = http.request("POST", target.bytes())
+    r.set_header("Content-Type", content_type.bytes())
     r.body = body
     fetch(a, r, dl)
 }
@@ -534,7 +534,7 @@ fn connect_host(name: str, port: i32, dl: time.Deadline) -> Result[Conn, ioerror
 
 /// `connect_host`, with limits on the responses it will read.
 fn connect_host_with(name: str, port: i32, lim: http.Limits, dl: time.Deadline) -> Result[Conn, ioerror.Error] uses net, io, clock {
-    let n = sys.lit(name)
+    let n = name.bytes()
     let d = connect_name(n, port, None, dl)?
     // an address literal is reconnected without the resolver; a name is resolved again
     let literal = net.parse(n, port).is_ok()
@@ -571,13 +571,13 @@ fn fetch_host(name: str, port: i32, req: http.Request, dl: time.Deadline) -> Res
 
 /// GET `target` from `name:port` (one-shot).
 fn get_host(name: str, port: i32, target: str, dl: time.Deadline) -> Result[http.Response, ioerror.Error] uses net, io, clock {
-    fetch_host(name, port, http.request("GET", sys.lit(target)), dl)
+    fetch_host(name, port, http.request("GET", target.bytes()), dl)
 }
 
 /// POST `body` with `content_type` to `target` on `name:port` (one-shot).
 fn post_host(name: str, port: i32, target: str, content_type: str, body: List[u8], dl: time.Deadline) -> Result[http.Response, ioerror.Error] uses net, io, clock {
-    let mut r = http.request("POST", sys.lit(target))
-    r.set_header("Content-Type", sys.lit(content_type))
+    let mut r = http.request("POST", target.bytes())
+    r.set_header("Content-Type", content_type.bytes())
     r.body = body
     fetch_host(name, port, r, dl)
 }

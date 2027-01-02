@@ -3,7 +3,6 @@
 // and their refusals (this output is for a build without --profile; with --profile the endpoints
 // answer, see profiling_test).
 
-import core.sys
 import std.bytes
 import std.io
 import std.net
@@ -19,7 +18,7 @@ import http.ratelimit
 import http.testing
 import http.profiling
 
-fn lit(s: str) -> List[u8] { sys.lit(s) }
+fn lit(s: str) -> List[u8] { s.bytes() }
 
 fn has(s: List[u8], n: str) -> bool { bytes.find(s, lit(n), 0).is_some() }
 

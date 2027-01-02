@@ -2,7 +2,6 @@
 // observe_test has the refusals of a build without it): the endpoints answer a profile that
 // names the program, remote peers are refused, seconds are validated.
 
-import core.sys
 import std.bytes
 import std.io
 import std.profile
@@ -11,7 +10,7 @@ import http.router
 import http.testing
 import http.profiling
 
-fn lit(s: str) -> List[u8] { sys.lit(s) }
+fn lit(s: str) -> List[u8] { s.bytes() }
 
 fn main() uses io, fs, clock {
     print(profile.enabled())

@@ -91,9 +91,9 @@ fn parse(v: List[u8]) -> Option[Parent] {
     let flags = bytes.slice(v, 53, 55)
     if v[2] != 45 || v[35] != 45 || v[52] != 45 { return None }
     if !all_hex(version) || !all_hex(trace_id) || !all_hex(span_id) || !all_hex(flags) { return None }
-    if bytes.eq(version, sys.lit("ff")) { return None }
+    if bytes.eq(version, "ff".bytes()) { return None }
     if all_zero(trace_id) || all_zero(span_id) { return None }
-    if bytes.eq(version, sys.lit("00")) {
+    if bytes.eq(version, "00".bytes()) {
         if v.len() != 55 { return None }
     } else if v.len() > 55 && v[55] != 45 {
         return None
@@ -104,12 +104,12 @@ fn parse(v: List[u8]) -> Option[Parent] {
 
 /// The `traceparent` value for a span.
 fn format(trace_id: List[u8], span_id: List[u8], sampled: bool) -> List[u8] {
-    let mut o = sys.lit("00-")
+    let mut o = "00-".bytes()
     bytes.append(inout o, trace_id)
     o.push(45)
     bytes.append(inout o, span_id)
     let flags = if sampled { "-01" } else { "-00" }
-    bytes.append(inout o, sys.lit(flags))
+    bytes.append(inout o, flags.bytes())
     o
 }
 
@@ -190,13 +190,13 @@ impl Tracer {
             Some(t) => t
             None => { return out }
         }
-        let sampled = req.get_ctx("traceparent").unwrap_or(List.new()).len() == 55 && bytes.ends_with(req.get_ctx("traceparent").unwrap_or(List.new()), sys.lit("-01"))
+        let sampled = req.get_ctx("traceparent").unwrap_or(List.new()).len() == 55 && bytes.ends_with(req.get_ctx("traceparent").unwrap_or(List.new()), "-01".bytes())
         let mut r = out.copy()
-        r.headers = http.without(r.headers, sys.lit("traceparent"))
+        r.headers = http.without(r.headers, "traceparent".bytes())
         r.set_header("traceparent", format(tid, self.id(8), sampled))
         match req.get_ctx("tracestate") {
             Some(ts) => {
-                r.headers = http.without(r.headers, sys.lit("tracestate"))
+                r.headers = http.without(r.headers, "tracestate".bytes())
                 r.set_header("tracestate", ts)
             }
             None => {}
@@ -208,7 +208,7 @@ impl Tracer {
 private fn route_name(method: List[u8], resp: http.Response) -> List[u8] {
     let mut n = method.copy()
     n.push(32)
-    bytes.append(inout n, resp.get_ctx("route").unwrap_or(sys.lit("unmatched")))
+    bytes.append(inout n, resp.get_ctx("route").unwrap_or("unmatched".bytes()))
     n
 }
 

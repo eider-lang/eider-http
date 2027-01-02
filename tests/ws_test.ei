@@ -2,7 +2,6 @@
 // (RFC 6455's own examples), handshake refusals, and over loopback an echo server with fragments,
 // ping, close, protocol violations and limits; server-sent events as a chunked response.
 
-import core.sys
 import std.bytes
 import std.encoding
 import std.fd
@@ -20,7 +19,7 @@ import http.client
 import http.ws
 import http.sse
 
-fn lit(s: str) -> List[u8] { sys.lit(s) }
+fn lit(s: str) -> List[u8] { s.bytes() }
 
 fn hex(b: List[u8]) -> String { encoding.hex(b) }
 

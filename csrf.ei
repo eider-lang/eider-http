@@ -48,7 +48,7 @@ type SameSite = | Strict | Lax | CrossSite
 type CookieOpts = { path: List[u8], domain: Option[List[u8]], max_age: Option[i64], secure: bool, http_only: bool, same_site: SameSite }
 
 /// `Path=/; Secure; SameSite=Lax`, no Domain, no Max-Age, readable by scripts.
-fn cookie_opts() -> CookieOpts { CookieOpts(sys.lit("/"), None, None, true, false, Lax) }
+fn cookie_opts() -> CookieOpts { CookieOpts("/".bytes(), None, None, true, false, Lax) }
 
 private fn is_cookie_octet(c: u8) -> bool { c > 32 && c < 127 && c != 34 && c != 44 && c != 59 && c != 92 }
 
@@ -74,37 +74,37 @@ fn set_cookie(name: List[u8], value: List[u8], o: CookieOpts) -> Result[List[u8]
         Some(d) => { if !attr_ok(d) { return Err(String.from("bad Domain")) } }
         None => {}
     }
-    if bytes.starts_with(name, sys.lit("__Host-")) {
-        if !o.secure || !bytes.eq(o.path, sys.lit("/")) || o.domain.is_some() { return Err(String.from("a __Host- cookie needs Secure, Path=/ and no Domain")) }
+    if bytes.starts_with(name, "__Host-".bytes()) {
+        if !o.secure || !bytes.eq(o.path, "/".bytes()) || o.domain.is_some() { return Err(String.from("a __Host- cookie needs Secure, Path=/ and no Domain")) }
     }
-    if bytes.starts_with(name, sys.lit("__Secure-")) && !o.secure { return Err(String.from("a __Secure- cookie needs Secure")) }
+    if bytes.starts_with(name, "__Secure-".bytes()) && !o.secure { return Err(String.from("a __Secure- cookie needs Secure")) }
     if o.same_site == CrossSite && !o.secure { return Err(String.from("SameSite=None needs Secure")) }
     let mut out = name.copy()
     out.push(61)
     bytes.append(inout out, value)
-    bytes.append(inout out, sys.lit("; Path="))
+    bytes.append(inout out, "; Path=".bytes())
     bytes.append(inout out, o.path)
     match o.domain {
         Some(d) => {
-            bytes.append(inout out, sys.lit("; Domain="))
+            bytes.append(inout out, "; Domain=".bytes())
             bytes.append(inout out, d)
         }
         None => {}
     }
     match o.max_age {
         Some(n) => {
-            bytes.append(inout out, sys.lit("; Max-Age="))
+            bytes.append(inout out, "; Max-Age=".bytes())
             bytes.append(inout out, bytes.from_i64(n))
         }
         None => {}
     }
-    if o.secure { bytes.append(inout out, sys.lit("; Secure")) }
-    if o.http_only { bytes.append(inout out, sys.lit("; HttpOnly")) }
-    bytes.append(inout out, sys.lit(match o.same_site {
-        Strict => "; SameSite=Strict"
-        Lax => "; SameSite=Lax"
-        CrossSite => "; SameSite=None"
-    }))
+    if o.secure { bytes.append(inout out, "; Secure".bytes()) }
+    if o.http_only { bytes.append(inout out, "; HttpOnly".bytes()) }
+    bytes.append(inout out, match o.same_site {
+        Strict => "; SameSite=Strict".bytes()
+        Lax => "; SameSite=Lax".bytes()
+        CrossSite => "; SameSite=None".bytes()
+    })
     Ok(out)
 }
 
@@ -140,7 +140,7 @@ type SessionFn = fn(http.Request) -> Option[List[u8]]
 
 /// The session id is the cookie `name`.
 fn session_cookie(name: str) -> SessionFn {
-    let n = sys.lit(name)
+    let n = name.bytes()
     |req: http.Request| -> Option[List[u8]] { cookie_value(req, n) }
 }
 
@@ -157,13 +157,13 @@ type Config = { key: List[u8], cookie: List[u8], cookie_opts: CookieOpts, header
 /// A configuration signing with `key` (at least 32 bytes) and taking the session from `session`.
 fn new(key: List[u8], session: SessionFn) -> Result[Config, String] {
     if key.len() < 32 { return Err(String.from("the CSRF key needs at least 32 bytes")) }
-    Ok(Config(key, sys.lit("__Host-csrf"), cookie_opts(), sys.lit("x-csrf-token"), session, List.new(), false, false, 86400))
+    Ok(Config(key, "__Host-csrf".bytes(), cookie_opts(), "x-csrf-token".bytes(), session, List.new(), false, false, 86400))
 }
 
 // ---- tokens
 
 private fn mac_of(cfg: Config, session: List[u8], nonce: List[u8], ts: List[u8]) -> List[u8] {
-    let mut m = sys.lit("csrf-v1:")
+    let mut m = "csrf-v1:".bytes()
     bytes.append(inout m, bytes.from_u64(session.len() as u64))
     m.push(58)
     bytes.append(inout m, session)
@@ -256,12 +256,12 @@ fn reject_reason(r: Reject) -> String {
 
 /// Whether the method needs no CSRF check (RFC 9110 section 9.2.1: GET, HEAD, OPTIONS, TRACE).
 fn is_safe(method: List[u8]) -> bool {
-    bytes.eq(method, sys.lit("GET")) || bytes.eq(method, sys.lit("HEAD")) || bytes.eq(method, sys.lit("OPTIONS")) || bytes.eq(method, sys.lit("TRACE"))
+    bytes.eq(method, "GET".bytes()) || bytes.eq(method, "HEAD".bytes()) || bytes.eq(method, "OPTIONS".bytes()) || bytes.eq(method, "TRACE".bytes())
 }
 
 // the part of an origin after "scheme://"
 private fn authority(origin: List[u8]) -> List[u8] {
-    match bytes.find(origin, sys.lit("://"), 0) {
+    match bytes.find(origin, "://".bytes(), 0) {
         Some(i) => bytes.slice(origin, i + 3, origin.len())
         None => List.new()
     }
@@ -351,7 +351,7 @@ private fn forbidden() -> http.Response {
 private fn handle(cfg: Config, req: http.Request, h: http.Handler, form: bool, log: fn(String)) -> http.Response uses io, clock {
     let now = time.unix_seconds()
     let mut q = req.copy()
-    q.ctx = http.without(q.ctx, http.lower(sys.lit("csrf_token")))
+    q.ctx = http.without(q.ctx, http.lower("csrf_token".bytes()))
     if is_safe(q.method) {
         let mut tok: List[u8] = List.new()
         let mut fresh = false

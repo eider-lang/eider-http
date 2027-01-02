@@ -1,7 +1,6 @@
 // http/ratelimit: the algorithm on a fixed clock (allow_at), the keys, the bounded table, the
 // middleware, and the pair with http/proxy (a spoofed X-Forwarded-For doesn't buy a new bucket).
 
-import core.sys
 import std.bytes
 import std.io
 import std.task
@@ -11,7 +10,7 @@ import http.proxy
 import http.ratelimit
 import http.testing
 
-fn lit(s: str) -> List[u8] { sys.lit(s) }
+fn lit(s: str) -> List[u8] { s.bytes() }
 
 fn ms(n: i64) -> i64 { n * 1000000 }
 

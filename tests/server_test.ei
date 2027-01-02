@@ -6,7 +6,6 @@
 // idle deadlines, max requests per connection, back-pressure (503 when the queue is full,
 // and keep-alive given up while others wait), and graceful shutdown with a request in flight.
 
-import core.sys
 import std.bytes
 import std.fd
 import std.io
@@ -20,12 +19,12 @@ import http.server
 import http.client
 import http.router
 
-fn lit(s: str) -> List[u8] { sys.lit(s) }
+fn lit(s: str) -> List[u8] { s.bytes() }
 
 /// `\n` is CRLF.
 fn wire(s: str) -> List[u8] {
     let mut out: List[u8] = List.new()
-    for c in sys.lit(s) {
+    for c in s.bytes() {
         if c == 10 {
             out.push(13)
             out.push(10)

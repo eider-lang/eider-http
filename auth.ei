@@ -25,7 +25,6 @@
 //! small fixed tables (tests, internal tools) and compares in constant time, hashing both
 //! sides first so that neither the content nor the length of a password shows in the time taken.
 
-import core.sys
 import std.bytes
 import std.encoding
 import std.utf8
@@ -49,7 +48,7 @@ private fn is_token68(c: u8) -> bool {
 // the credentials after "<scheme> " when the scheme is `scheme` (case-insensitive): Ok(None)
 // for another scheme, Err when it is this scheme and malformed
 private fn after_scheme(value: List[u8], scheme: str) -> Result[Option[List[u8]], String] {
-    let s = sys.lit(scheme)
+    let s = scheme.bytes()
     if value.len() < s.len() || !http.eq_ci(bytes.slice(value, 0, s.len()), s) { return Ok(None) }
     if value.len() > s.len() && value[s.len()] != 32 { return Ok(None) }
     if value.len() > MAX_CREDENTIALS { return Err(String.from("credentials too long")) }
@@ -68,7 +67,7 @@ private fn after_scheme(value: List[u8], scheme: str) -> Result[Option[List[u8]]
 
 /// Whether the `Authorization` value uses `scheme` (compared case-insensitively).
 fn has_scheme(value: List[u8], scheme: str) -> bool {
-    let s = sys.lit(scheme)
+    let s = scheme.bytes()
     if value.len() < s.len() || !http.eq_ci(bytes.slice(value, 0, s.len()), s) { return false }
     value.len() == s.len() || value[s.len()] == 32
 }
@@ -104,7 +103,7 @@ fn parse_bearer(value: List[u8]) -> Result[Option[List[u8]], String] { after_sch
 
 /// The header value `Basic <base64(user:password)>` (for clients and tests); the user must not contain a colon.
 fn basic_header(user: List[u8], password: List[u8]) -> List[u8] {
-    let mut v = sys.lit("Basic ")
+    let mut v = "Basic ".bytes()
     let mut up = user.copy()
     up.push(58)
     bytes.append(inout up, password)
@@ -114,7 +113,7 @@ fn basic_header(user: List[u8], password: List[u8]) -> List[u8] {
 
 /// The header value `Bearer <token>`.
 fn bearer_header(token: List[u8]) -> List[u8] {
-    let mut v = sys.lit("Bearer ")
+    let mut v = "Bearer ".bytes()
     bytes.append(inout v, token)
     v
 }
@@ -175,7 +174,7 @@ fn token_table(entries: List[(List[u8], List[u8])]) -> BearerVerifier {
             if secret_eq(t, tok) && found.is_none() { found = Some(who) }
         }
         match found {
-            Some(who) => Granted(who, sys.lit(""), sys.lit(""))
+            Some(who) => Granted(who, "".bytes(), "".bytes())
             None => Denied
         }
     }
@@ -199,7 +198,7 @@ fn jwt_verifier(v: jwt.Validation, keys: jwt.KeySet) -> BearerVerifier uses cloc
                         }
                     }
                 }
-                Granted(who, bytes.join(c.scopes(), sys.lit(" ")), c.raw)
+                Granted(who, bytes.join(c.scopes(), " ".bytes()), c.raw)
             }
             Err(_) => Denied
         }
@@ -218,7 +217,7 @@ type Config = { realm: List[u8], required: bool }
 /// authentication required.
 fn config(realm: str) -> Config {
     let mut r: List[u8] = List.new()
-    for c in sys.lit(realm) {
+    for c in realm.bytes() {
         if c >= 32 && c != 127 && c != 34 && c != 92 { r.push(c) }
     }
     Config(r, true)
@@ -233,8 +232,8 @@ fn optional(realm: str) -> Config {
 
 private fn challenge(status: i32, scheme: str, realm: List[u8], extra: List[u8], detail: str) -> http.Response {
     let mut r = problem.new(status, detail).response()
-    let mut v = sys.lit(scheme)
-    bytes.append(inout v, sys.lit(" realm=\""))
+    let mut v = scheme.bytes()
+    bytes.append(inout v, " realm=\"".bytes())
     bytes.append(inout v, realm)
     v.push(34)
     bytes.append(inout v, extra)
@@ -245,7 +244,7 @@ private fn challenge(status: i32, scheme: str, realm: List[u8], extra: List[u8],
 private fn pass(req: http.Request, who: List[u8], scheme: str, scope: List[u8], claims: List[u8], h: http.Handler) -> http.Response {
     let mut r = req.copy()
     r.set_ctx("principal", who)
-    r.set_ctx("auth_scheme", sys.lit(scheme))
+    r.set_ctx("auth_scheme", scheme.bytes())
     r.set_ctx("scope", scope)
     r.set_ctx("claims", claims)
     let mut resp = h(r)
@@ -257,7 +256,7 @@ private fn pass(req: http.Request, who: List[u8], scheme: str, scope: List[u8], 
 private fn scrub(req: http.Request) -> http.Request {
     let mut r = req.copy()
     for k in ["principal", "auth_scheme", "scope", "claims"] {
-        r.ctx = http.without(r.ctx, http.lower(sys.lit(k)))
+        r.ctx = http.without(r.ctx, http.lower(k.bytes()))
     }
     r
 }
@@ -274,7 +273,7 @@ fn scheme_of(req: http.Request) -> Option[List[u8]] { req.get_ctx("auth_scheme")
 fn basic(cfg: Config, verify: BasicVerifier, h: http.Handler) -> http.Handler {
     |req: http.Request| -> http.Response {
         let q = scrub(req)
-        let ch = sys.lit(", charset=\"UTF-8\"")
+        let ch = ", charset=\"UTF-8\"".bytes()
         let hv = match authorization(q) {
             Ok(Some(v)) => v
             Ok(None) => {
@@ -286,7 +285,7 @@ fn basic(cfg: Config, verify: BasicVerifier, h: http.Handler) -> http.Handler {
         match parse_basic(hv) {
             Ok(Some(b)) => {
                 match verify(b.user, b.password) {
-                    Some(who) => pass(q, who, "Basic", sys.lit(""), sys.lit(""), h)
+                    Some(who) => pass(q, who, "Basic", "".bytes(), "".bytes(), h)
                     None => challenge(401, "Basic", cfg.realm, ch, "wrong user or password")
                 }
             }
@@ -311,19 +310,19 @@ fn bearer(cfg: Config, verify: BearerVerifier, h: http.Handler) -> http.Handler 
             Ok(Some(v)) => v
             Ok(None) => {
                 if !cfg.required { return h(q) }
-                return challenge(401, "Bearer", cfg.realm, sys.lit(""), "this operation needs a bearer token")
+                return challenge(401, "Bearer", cfg.realm, "".bytes(), "this operation needs a bearer token")
             }
-            Err(_) => { return challenge(400, "Bearer", cfg.realm, sys.lit(", error=\"invalid_request\""), "malformed credentials") }
+            Err(_) => { return challenge(400, "Bearer", cfg.realm, ", error=\"invalid_request\"".bytes(), "malformed credentials") }
         }
         match parse_bearer(hv) {
             Ok(Some(tok)) => {
                 match verify(tok) {
                     Granted(who, scope, claims) => pass(q, who, "Bearer", scope, claims, h)
-                    Denied => challenge(401, "Bearer", cfg.realm, sys.lit(", error=\"invalid_token\""), "the bearer token is not valid")
+                    Denied => challenge(401, "Bearer", cfg.realm, ", error=\"invalid_token\"".bytes(), "the bearer token is not valid")
                     Forbidden(scope) => {
-                        let mut extra = sys.lit(", error=\"insufficient_scope\"")
+                        let mut extra = ", error=\"insufficient_scope\"".bytes()
                         if scope.len() > 0 {
-                            bytes.append(inout extra, sys.lit(", scope=\""))
+                            bytes.append(inout extra, ", scope=\"".bytes())
                             for c in scope {
                                 if c >= 32 && c != 127 && c != 34 && c != 92 { extra.push(c) }
                             }
@@ -335,9 +334,9 @@ fn bearer(cfg: Config, verify: BearerVerifier, h: http.Handler) -> http.Handler 
             }
             Ok(None) => {
                 if !cfg.required && !has_scheme(hv, "Bearer") { return h(q) }
-                challenge(401, "Bearer", cfg.realm, sys.lit(""), "this operation needs a bearer token")
+                challenge(401, "Bearer", cfg.realm, "".bytes(), "this operation needs a bearer token")
             }
-            Err(_) => challenge(400, "Bearer", cfg.realm, sys.lit(", error=\"invalid_request\""), "malformed bearer credentials")
+            Err(_) => challenge(400, "Bearer", cfg.realm, ", error=\"invalid_request\"".bytes(), "malformed bearer credentials")
         }
     }
 }
@@ -350,19 +349,19 @@ fn jwt_bearer(cfg: Config, v: jwt.Validation, keys: jwt.KeySet, h: http.Handler)
 /// Requires `scope` among the scopes the request authenticated with (inside `bearer` or
 /// `jwt_bearer`): 403 `insufficient_scope` (401 when the request is not authenticated at all).
 fn require_scope(cfg: Config, scope: str, h: http.Handler) -> http.Handler {
-    let want = sys.lit(scope)
+    let want = scope.bytes()
     |req: http.Request| -> http.Response {
         if req.get_ctx("principal").is_none() {
-            return challenge(401, "Bearer", cfg.realm, sys.lit(""), "this operation needs a bearer token")
+            return challenge(401, "Bearer", cfg.realm, "".bytes(), "this operation needs a bearer token")
         }
         let have = match req.get_ctx("scope") {
             Some(s) => s
-            None => sys.lit("")
+            None => "".bytes()
         }
         for s in bytes.split(have, 32) {
             if bytes.eq(s, want) { return h(req) }
         }
-        let mut extra = sys.lit(", error=\"insufficient_scope\", scope=\"")
+        let mut extra = ", error=\"insufficient_scope\", scope=\"".bytes()
         bytes.append(inout extra, want)
         extra.push(34)
         challenge(403, "Bearer", cfg.realm, extra, "the token does not grant this operation")

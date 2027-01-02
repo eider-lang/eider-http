@@ -17,12 +17,12 @@ import http.router
 import http.server
 import http.client
 
-fn lit(s: str) -> List[u8] { sys.lit(s) }
+fn lit(s: str) -> List[u8] { s.bytes() }
 
 /// `\n` is CRLF.
 fn wire(s: str) -> List[u8] {
     let mut out: List[u8] = List.new()
-    for c in sys.lit(s) {
+    for c in s.bytes() {
         if c == 10 {
             out.push(13)
             out.push(10)

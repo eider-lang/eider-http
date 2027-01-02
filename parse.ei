@@ -27,7 +27,6 @@
 //!   request line are skipped (RFC 9112 2.2).
 //! After `Bad`, the parser stays failed: the connection must be closed (its framing is lost).
 
-import core.sys
 import std.bytes
 import std.time
 import http
@@ -223,7 +222,7 @@ impl Parser {
 private fn fail(inout p: Parser, status: i32, why: str) -> Step {
     p.phase = FAILED
     p.bad_status = status
-    p.bad_why = sys.lit(why)
+    p.bad_why = why.bytes()
     Bad(status, p.bad_why)
 }
 

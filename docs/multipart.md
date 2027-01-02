@@ -11,12 +11,12 @@ A route that wants a form (text fields and small files, big files spilled to dis
 
 ```
 let mut cfg = multipart.config()
-cfg.spill_dir = sys.lit("/var/tmp/uploads")          // empty: files over max_memory are refused
+cfg.spill_dir = "/var/tmp/uploads".bytes()          // empty: files over max_memory are refused
 
 r.route_with("POST", "/upload", http.Plan(0, true), |q: http.Request| -> http.Response {
     match multipart.parse_request(q, cfg) {
         Ok(form) => {
-            let title = form.text("title").unwrap_or(sys.lit(""))
+            let title = form.text("title").unwrap_or("".bytes())
             // form.get("file") -> Field { part, data, path, size }
             ...
         }
@@ -109,8 +109,8 @@ a name for you: store uploads under a name you generate and keep the client's on
 
 ```
 let mut b = multipart.builder()                          // boundary "----eider" + 32 random hex digits
-b.field(sys.lit("title"), sys.lit("hello"))?
-b.file(sys.lit("up"), sys.lit("a.txt"), sys.lit("text/plain"), data)?
+b.field("title".bytes(), "hello".bytes())?
+b.file("up".bytes(), "a.txt".bytes(), "text/plain".bytes(), data)?
 let body = b.finish()
 let content_type = b.content_type()                      // multipart/form-data; boundary=...
 ```

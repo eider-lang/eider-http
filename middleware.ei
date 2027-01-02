@@ -115,7 +115,7 @@ fn recover(lg: Option[logging.Logger], h: http.Handler) -> http.Handler uses io,
 type Ids = { prefix: List[u8], next: atomic.Atomic }
 
 /// Ids `<prefix>-1`, `<prefix>-2`, ... (a fixed prefix: for tests, or one instance).
-fn ids(prefix: str) -> Ids { Ids(sys.lit(prefix), atomic.new(0)) }
+fn ids(prefix: str) -> Ids { Ids(prefix.bytes(), atomic.new(0)) }
 
 /// Ids with a random 8-byte hex prefix, so ids from different processes don't collide.
 fn random_ids() -> Result[Ids, ioerror.Error] uses io {
@@ -211,29 +211,29 @@ private fn digits(inout out: List[u8], n: i64, width: usize) {
 /// One access-log line (without the newline): time, request id, peer, method, path, query,
 /// status, body bytes sent, duration in microseconds.
 fn log_line(unix_ns: i64, req: http.Request, resp: http.Response, dur_ns: i64) -> List[u8] {
-    let mut out = sys.lit("{{\"time\":")
+    let mut out = "{{\"time\":".bytes()
     json.quote_into(inout out, rfc3339(unix_ns))
     let id = match req.get_ctx("request_id") {
         Some(v) => v
         None => resp.header("x-request-id").unwrap_or(List.new())
     }
-    bytes.append(inout out, sys.lit(",\"id\":"))
+    bytes.append(inout out, ",\"id\":".bytes())
     json.quote_into(inout out, id)
-    bytes.append(inout out, sys.lit(",\"peer\":"))
+    bytes.append(inout out, ",\"peer\":".bytes())
     json.quote_into(inout out, req.peer)
-    bytes.append(inout out, sys.lit(",\"method\":"))
+    bytes.append(inout out, ",\"method\":".bytes())
     json.quote_into(inout out, req.method)
-    bytes.append(inout out, sys.lit(",\"path\":"))
+    bytes.append(inout out, ",\"path\":".bytes())
     json.quote_into(inout out, req.path)
     if req.query.len() > 0 {
-        bytes.append(inout out, sys.lit(",\"query\":"))
+        bytes.append(inout out, ",\"query\":".bytes())
         json.quote_into(inout out, req.query)
     }
-    bytes.append(inout out, sys.lit(",\"status\":"))
+    bytes.append(inout out, ",\"status\":".bytes())
     bytes.append(inout out, bytes.from_i64(resp.status as i64))
-    bytes.append(inout out, sys.lit(",\"bytes\":"))
+    bytes.append(inout out, ",\"bytes\":".bytes())
     bytes.append(inout out, bytes.from_u64(resp.body.len() as u64))
-    bytes.append(inout out, sys.lit(",\"duration_us\":"))
+    bytes.append(inout out, ",\"duration_us\":".bytes())
     bytes.append(inout out, bytes.from_i64(dur_ns / 1000))
     let who = match req.get_ctx("principal") {
         Some(p) => Some(p)
@@ -241,7 +241,7 @@ fn log_line(unix_ns: i64, req: http.Request, resp: http.Response, dur_ns: i64) -
     }
     match who {
         Some(p) => {
-            bytes.append(inout out, sys.lit(",\"principal\":"))
+            bytes.append(inout out, ",\"principal\":".bytes())
             json.quote_into(inout out, p)
         }
         None => {}
@@ -348,7 +348,7 @@ fn errors(h: fn(http.Request) -> Result[http.Response, problem.ApiError]) -> htt
 private fn is_plain_error(r: http.Response) -> bool {
     if r.status < 400 { return false }
     let ct = r.header("content-type").unwrap_or(List.new())
-    bytes.eq(ct, sys.lit("text/plain; charset=utf-8")) && bytes.eq(r.body, http.error_response(r.status).body)
+    bytes.eq(ct, "text/plain; charset=utf-8".bytes()) && bytes.eq(r.body, http.error_response(r.status).body)
 }
 
 /// The package's plain-text error responses as problem+json (headers such as `Allow` and
@@ -359,7 +359,7 @@ fn problems(h: http.Handler) -> http.Handler {
         if !is_plain_error(r) { return r }
         let mut p = problem.with_detail(r.status, List.new()).response()
         for x in r.headers {
-            if !http.eq_ci(x.name, sys.lit("content-type")) { p.headers.push(x) }
+            if !http.eq_ci(x.name, "content-type".bytes()) { p.headers.push(x) }
         }
         p.keep_alive = r.keep_alive
         p.ctx = r.ctx
@@ -373,9 +373,9 @@ fn problems(h: http.Handler) -> http.Handler {
 fn body_limit(max: usize, h: http.Handler) -> http.Handler {
     |req: http.Request| -> http.Response {
         if req.body.len() <= max { return h(req) }
-        let mut d = sys.lit("the body is ")
+        let mut d = "the body is ".bytes()
         bytes.append(inout d, bytes.from_u64(req.body.len() as u64))
-        bytes.append(inout d, sys.lit(" bytes; this route takes at most "))
+        bytes.append(inout d, " bytes; this route takes at most ".bytes())
         bytes.append(inout d, bytes.from_u64(max as u64))
         problem.with_detail(413, d).response()
     }
@@ -394,9 +394,9 @@ fn timeout(d: time.Duration, pool: task.Pool, h: http.Handler) -> http.Handler u
         let mut r = req.copy()
         r.deadline = dl
         let late = |why: str| -> http.Response {
-            let mut msg = sys.lit(why)
+            let mut msg = why.bytes()
             bytes.append(inout msg, bytes.from_i64(d.as_ms()))
-            bytes.append(inout msg, sys.lit(" ms"))
+            bytes.append(inout msg, " ms".bytes())
             let mut resp = problem.with_detail(503, msg).response()
             resp.keep_alive = false
             resp
@@ -441,18 +441,18 @@ type Cors = {
 /// minutes; no credentials.
 fn cors_config() -> Cors {
     let mut ms: List[List[u8]] = List.new()
-    for m in ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"] { ms.push(sys.lit(m)) }
+    for m in ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"] { ms.push(m.bytes()) }
     let mut hs: List[List[u8]] = List.new()
-    for x in ["content-type", "authorization", "x-request-id"] { hs.push(sys.lit(x)) }
+    for x in ["content-type", "authorization", "x-request-id"] { hs.push(x.bytes()) }
     let mut ex: List[List[u8]] = List.new()
-    ex.push(sys.lit("x-request-id"))
+    ex.push("x-request-id".bytes())
     Cors(List.new(), false, ms, hs, ex, false, 600)
 }
 
 impl Cors {
     fn allow_origin(self, origin: str) -> Cors {
         let mut c = self.copy()
-        c.origins.push(sys.lit(origin))
+        c.origins.push(origin.bytes())
         c
     }
 
@@ -464,13 +464,13 @@ impl Cors {
 
     fn allow_header(self, name: str) -> Cors {
         let mut c = self.copy()
-        c.headers.push(http.lower(sys.lit(name)))
+        c.headers.push(http.lower(name.bytes()))
         c
     }
 
     fn expose_header(self, name: str) -> Cors {
         let mut c = self.copy()
-        c.expose.push(sys.lit(name))
+        c.expose.push(name.bytes())
         c
     }
 
@@ -505,12 +505,12 @@ impl Cors {
     /// The headers every CORS response to `origin` carries.
     fn base(self, inout r: http.Response, origin: List[u8]) {
         if self.any && !self.credentials {
-            r.set_header("Access-Control-Allow-Origin", sys.lit("*"))
+            r.set_header("Access-Control-Allow-Origin", "*".bytes())
         } else {
             r.set_header("Access-Control-Allow-Origin", origin)
-            add_vary(inout r, sys.lit("Origin"))
+            add_vary(inout r, "Origin".bytes())
         }
-        if self.credentials { r.set_header("Access-Control-Allow-Credentials", sys.lit("true")) }
+        if self.credentials { r.set_header("Access-Control-Allow-Credentials", "true".bytes()) }
     }
 }
 
@@ -519,13 +519,13 @@ private fn add_vary(inout r: http.Response, v: List[u8]) {
     match r.header("vary") {
         Some(old) => {
             for t in http.list_items(old) {
-                if http.eq_ci(t, v) || bytes.eq(t, sys.lit("*")) { return }
+                if http.eq_ci(t, v) || bytes.eq(t, "*".bytes()) { return }
             }
             let mut nv = old.copy()
-            bytes.append(inout nv, sys.lit(", "))
+            bytes.append(inout nv, ", ".bytes())
             bytes.append(inout nv, v)
-            r.headers = http.without(r.headers, sys.lit("vary"))
-            r.headers.push(http.Header(sys.lit("Vary"), nv))
+            r.headers = http.without(r.headers, "vary".bytes())
+            r.headers.push(http.Header("Vary".bytes(), nv))
         }
         None => r.set_header("Vary", v)
     }
@@ -544,7 +544,7 @@ fn cors(c: Cors, h: http.Handler) -> http.Handler {
             None => { return h(req) }
         }
         let want = req.header("access-control-request-method")
-        if bytes.eq(req.method, sys.lit("OPTIONS")) && want.is_some() {
+        if bytes.eq(req.method, "OPTIONS".bytes()) && want.is_some() {
             let m = want.unwrap()
             let mut ok = c.origin_ok(origin) && c.method_ok(m)
             let mut asked: List[List[u8]] = List.new()
@@ -560,17 +560,17 @@ fn cors(c: Cors, h: http.Handler) -> http.Handler {
             if !ok { return problem.forbidden("CORS preflight refused: origin, method or headers not allowed").response() }
             let mut r = http.response(204)
             c.base(inout r, origin)
-            r.set_header("Access-Control-Allow-Methods", bytes.join(c.methods, sys.lit(", ")))
-            if asked.len() > 0 { r.set_header("Access-Control-Allow-Headers", bytes.join(asked, sys.lit(", "))) }
+            r.set_header("Access-Control-Allow-Methods", bytes.join(c.methods, ", ".bytes()))
+            if asked.len() > 0 { r.set_header("Access-Control-Allow-Headers", bytes.join(asked, ", ".bytes())) }
             r.set_header("Access-Control-Max-Age", bytes.from_i64(c.max_age))
             return r
         }
         let mut r = h(req)
         if c.origin_ok(origin) {
             c.base(inout r, origin)
-            if c.expose.len() > 0 { r.set_header("Access-Control-Expose-Headers", bytes.join(c.expose, sys.lit(", "))) }
+            if c.expose.len() > 0 { r.set_header("Access-Control-Expose-Headers", bytes.join(c.expose, ", ".bytes())) }
         } else if !c.any {
-            add_vary(inout r, sys.lit("Origin"))
+            add_vary(inout r, "Origin".bytes())
         }
         r
     }
@@ -580,11 +580,11 @@ fn cors(c: Cors, h: http.Handler) -> http.Handler {
 
 private fn challenge(scheme: str, realm: List[u8], extra: str, detail: str) -> http.Response {
     let mut r = problem.unauthorized(detail).response()
-    let mut v = sys.lit(scheme)
-    bytes.append(inout v, sys.lit(" realm=\""))
+    let mut v = scheme.bytes()
+    bytes.append(inout v, " realm=\"".bytes())
     bytes.append(inout v, realm)
     v.push(34)
-    bytes.append(inout v, sys.lit(extra))
+    bytes.append(inout v, extra.bytes())
     r.set_header("WWW-Authenticate", v)
     r
 }
@@ -593,7 +593,7 @@ private fn challenge(scheme: str, realm: List[u8], extra: str, detail: str) -> h
 /// case-insensitively); None when absent or another scheme.
 fn credentials(req: http.Request, scheme: str) -> Option[List[u8]] {
     let v = req.header("authorization")?
-    let s = sys.lit(scheme)
+    let s = scheme.bytes()
     if v.len() <= s.len() + 1 || v[s.len()] != 32 { return None }
     if !http.eq_ci(bytes.slice(v, 0, s.len()), s) { return None }
     let c = http.trim_ows(bytes.slice(v, s.len() + 1, v.len()))
@@ -606,7 +606,7 @@ fn credentials(req: http.Request, scheme: str) -> Option[List[u8]] {
 /// `WWW-Authenticate: Bearer realm="<realm>"`; a token `check` refuses: 401 with
 /// `error="invalid_token"`. Otherwise the principal is `req.get_ctx("principal")`.
 fn bearer(realm: str, check: fn(List[u8]) -> Option[List[u8]], h: http.Handler) -> http.Handler {
-    bearer_in(sys.lit(realm), check, h)
+    bearer_in(realm.bytes(), check, h)
 }
 
 /// `bearer` with the realm as bytes.
@@ -647,7 +647,7 @@ fn token_table(entries: List[(List[u8], List[u8])]) -> fn(List[u8]) -> Option[Li
 /// realm="<realm>", charset="UTF-8"`. Only over TLS (a proxy's, C51): the password travels in
 /// the clear.
 fn basic(realm: str, check: fn(List[u8], List[u8]) -> bool, h: http.Handler) -> http.Handler {
-    let rl = sys.lit(realm)
+    let rl = realm.bytes()
     |req: http.Request| -> http.Response {
         let raw = match credentials(req, "Basic") {
             Some(c) => c

@@ -19,7 +19,6 @@
 //! throttles itself and other newcomers, not the clients already known and not the process.
 //! Nothing here sleeps or reads the clock but `middleware`/`allow`: `allow_at` takes the time, for tests.
 
-import core.sys
 import std.bytes
 import std.sync
 import std.time
@@ -144,7 +143,7 @@ impl Limiter {
 }
 
 /// The key the clients beyond `max_keys` share (starts with a byte no address text does).
-fn overflow_key() -> List[u8] { sys.lit("*overflow*") }
+fn overflow_key() -> List[u8] { "*overflow*".bytes() }
 
 /// 429 with `Retry-After` (whole seconds, rounded up, at least 1) for requests over the limit;
 /// the others go to `h`. Allowed responses carry nothing extra.

@@ -2,7 +2,6 @@
 // files, redirects that send the body again, bodies that are too short or too long, a server that answers before it
 // has the whole body, and what goes over the wire.
 
-import core.sys
 import std.bytes
 import std.fd
 import std.fs
@@ -121,7 +120,7 @@ fn served(label: str, h2on: bool) uses io, net, clock, threads, fs {
     let tok = task.root()
     let t = tok
     let th = spawn(|| -> server.Stats { srv.serve(h, t).unwrap() })
-    let trust = secure.client_roots_pem(fs.read(sys.lit("tests/pki/root.pem")).unwrap()).unwrap()
+    let trust = secure.client_roots_pem(fs.read("tests/pki/root.pem".bytes()).unwrap()).unwrap()
     let c = pool.new().with_tls(trust).with_base("https://127.0.0.1:{srv.port()}".bytes())
     let post = |path: str, s: pool.Source| -> Result[http.Response, ioerror.Error] { c.send(pool.call("POST", path.bytes()).with_source("application/x-test", s)) }
     let b = big()
@@ -180,7 +179,7 @@ fn raw(label: str, until: str, answer: str, s: pool.Source) uses io, net, clock,
     let th = spawn(|| -> List[u8] {
         let c = stream.accept_by(ls, time.after_ms(20000)).unwrap()
         let mut got: List[u8] = List.new()
-        while bytes.find(got, sys.lit(until), 0).is_none() {
+        while bytes.find(got, until.bytes(), 0).is_none() {
             match fd.read_by(c.fd.raw(), 4096, time.after_ms(10000)) {
                 Ok(Some(b)) => {
                     if b.len() == 0 { break }
@@ -189,7 +188,7 @@ fn raw(label: str, until: str, answer: str, s: pool.Source) uses io, net, clock,
                 _ => { break }
             }
         }
-        let z = sock.send_by(c.fd.raw(), sys.lit(answer), time.after_ms(10000))
+        let z = sock.send_by(c.fd.raw(), answer.bytes(), time.after_ms(10000))
         // what still comes is dropped until the client closes
         sock.linger_close(c.fd.raw(), time.after_ms(5000))
         got
@@ -200,7 +199,7 @@ fn raw(label: str, until: str, answer: str, s: pool.Source) uses io, net, clock,
     print("idle connections: {idle}")
     let wire = bytes.split(th.join(), 10)
     for l in wire {
-        let t = String.from_bytes(if bytes.ends_with(l, sys.lit("\r")) { bytes.slice(l, 0, l.len() - 1) } else { l }).unwrap()
+        let t = String.from_bytes(if bytes.ends_with(l, "\r".bytes()) { bytes.slice(l, 0, l.len() - 1) } else { l }).unwrap()
         if bytes.find(l, "Host: ".bytes(), 0).is_none() { print("  {t}") }
     }
 }
@@ -222,7 +221,7 @@ fn main() uses io, net, clock, threads, fs {
     let port = net.local_addr(ls).unwrap().port
     let th = spawn(|| -> bool {
         let c = stream.accept_by(ls, time.after_ms(20000)).unwrap()
-        let a = sock.send_by(c.fd.raw(), sys.lit("HTTP/1.1 100 Continue\r\n\r\n"), time.after_ms(1000))
+        let a = sock.send_by(c.fd.raw(), "HTTP/1.1 100 Continue\r\n\r\n".bytes(), time.after_ms(1000))
         time.sleep_ms(100)
         let mut seen: usize = 0
         while seen < 600 {
@@ -232,7 +231,7 @@ fn main() uses io, net, clock, threads, fs {
                 _ => { return false }
             }
         }
-        let z = sock.send_by(c.fd.raw(), sys.lit("HTTP/1.1 403 Forbidden\r\nContent-Length: 2\r\n\r\nno"), time.after_ms(1000))
+        let z = sock.send_by(c.fd.raw(), "HTTP/1.1 403 Forbidden\r\nContent-Length: 2\r\n\r\nno".bytes(), time.after_ms(1000))
         sock.linger_close(c.fd.raw(), time.after_ms(5000))
         true
     })

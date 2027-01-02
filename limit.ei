@@ -43,7 +43,6 @@
 //! `sync.Lock`, waiters park on a `sync.Parker` and the lock holder unparks them. Time
 //! enters through `now_ns` arguments in the `_at` functions, for tests.
 
-import core.sys
 import std.bytes
 import std.ioerror
 import std.net
@@ -368,15 +367,15 @@ impl Limiter {
 
     /// The 503 for refusal code `code` of `acquire`.
     fn refuse(self, code: i64) -> http.Response {
-        let mut why = sys.lit("too many requests are being handled")
+        let mut why = "too many requests are being handled".bytes()
         if code == 3 {
-            why = sys.lit("the queue is backed up: requests are waiting too long")
+            why = "the queue is backed up: requests are waiting too long".bytes()
         } else if code == 5 {
-            why = sys.lit("no slot came free within ")
+            why = "no slot came free within ".bytes()
             bytes.append(inout why, bytes.from_i64(self.cfg.policy.max_wait.as_ms()))
-            bytes.append(inout why, sys.lit(" ms"))
+            bytes.append(inout why, " ms".bytes())
         } else if self.cfg.policy.max_queue > 0 {
-            why = sys.lit("too many requests are being handled and the queue is full")
+            why = "too many requests are being handled and the queue is full".bytes()
         }
         let mut r = problem.with_detail(503, why).response()
         r.set_header("Retry-After", bytes.from_i64(self.cfg.policy.retry_after))
@@ -407,7 +406,7 @@ impl Limiter {
 
 private fn metric_name(n: str) -> List[u8] {
     let mut o: List[u8] = List.new()
-    for c in sys.lit(n) {
+    for c in n.bytes() {
         if (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 95 {
             o.push(c)
         } else if c >= 65 && c <= 90 {
@@ -420,24 +419,24 @@ private fn metric_name(n: str) -> List[u8] {
 }
 
 private fn prefix(pre: str, name: List[u8]) -> List[u8] {
-    let mut p = sys.lit(pre)
+    let mut p = pre.bytes()
     bytes.append(inout p, name)
     p
 }
 
 private fn series(pre: List[u8], suffix: str, help: str, kind: str, v: i64) -> List[u8] {
     let mut name = pre.copy()
-    bytes.append(inout name, sys.lit(suffix))
+    bytes.append(inout name, suffix.bytes())
     let mut out: List[u8] = List.new()
-    bytes.append(inout out, sys.lit("# HELP "))
+    bytes.append(inout out, "# HELP ".bytes())
     bytes.append(inout out, name)
     out.push(32)
-    bytes.append(inout out, sys.lit(help))
+    bytes.append(inout out, help.bytes())
     out.push(10)
-    bytes.append(inout out, sys.lit("# TYPE "))
+    bytes.append(inout out, "# TYPE ".bytes())
     bytes.append(inout out, name)
     out.push(32)
-    bytes.append(inout out, sys.lit(kind))
+    bytes.append(inout out, kind.bytes())
     out.push(10)
     bytes.append(inout out, name)
     out.push(32)
@@ -518,9 +517,9 @@ impl Timeouts {
                         }
                         None => {
                             me.st.modify(|inout s: TState| -> () { s.timed_out += 1 })
-                            let mut msg = sys.lit("the handler did not answer within ")
+                            let mut msg = "the handler did not answer within ".bytes()
                             bytes.append(inout msg, bytes.from_i64(d.as_ms()))
-                            bytes.append(inout msg, sys.lit(" ms"))
+                            bytes.append(inout msg, " ms".bytes())
                             let mut resp = problem.with_detail(504, msg).response()
                             resp.keep_alive = false
                             resp
@@ -529,8 +528,8 @@ impl Timeouts {
                 }
                 Err(e) => {
                     me.st.modify(|inout s: TState| -> () { s.rejected += 1 })
-                    let mut resp = problem.with_detail(503, sys.lit("no worker was free in time")).response()
-                    resp.set_header("Retry-After", sys.lit("1"))
+                    let mut resp = problem.with_detail(503, "no worker was free in time".bytes()).response()
+                    resp.set_header("Retry-After", "1".bytes())
                     resp.keep_alive = false
                     resp
                 }
@@ -674,7 +673,7 @@ impl Retry {
     fn repeatable(self, req: http.Request) -> bool {
         if self.cfg.any_method { return true }
         for m in ["GET", "HEAD", "OPTIONS", "TRACE", "PUT", "DELETE"] {
-            if bytes.eq(req.method, sys.lit(m)) { return true }
+            if bytes.eq(req.method, m.bytes()) { return true }
         }
         match req.header("idempotency-key") {
             Some(v) => true
@@ -795,7 +794,7 @@ impl Retry {
         let rt = self
         m.add_source(|| -> List[u8] {
             let (a, b, c, d) = rt.counts()
-            let p = sys.lit("http_client_retry")
+            let p = "http_client_retry".bytes()
             let mut o: List[u8] = List.new()
             bytes.append(inout o, series(p, "_requests_total", "Requests sent through the retry helper.", "counter", a))
             bytes.append(inout o, series(p, "_retries_total", "Retries made.", "counter", b))

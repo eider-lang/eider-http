@@ -2,7 +2,6 @@
 // RST_STREAM NO_ERROR (RFC 9113 section 8.1). The client gets the 413 (not an error about the unsent rest) and the
 // connection goes on (eider-lang#278).
 
-import core.sys
 import std.fs
 import std.io
 import std.net
@@ -34,7 +33,7 @@ fn main() uses io, net, clock, threads, fs {
         srv.serve(|r: http.Request| -> http.Response { http.text(200, "taken") }, t).unwrap()
     })
     let port = srv.port()
-    let trust = secure.client_roots_pem(fs.read(sys.lit("tests/pki/root.pem")).unwrap()).unwrap()
+    let trust = secure.client_roots_pem(fs.read("tests/pki/root.pem".bytes()).unwrap()).unwrap()
     let c = pool.new().with_tls(trust)
     let mut big: List[u8] = List.new()
     for i in 0..(4000000 as i32) { big.push(65) }

@@ -41,7 +41,6 @@
 //! Files are read whole (`Options.max_size`, 16 MiB; larger ones are 404): serve big downloads
 //! from a CDN or a proxy. A response is built per request; put a cache in front for hot assets.
 
-import core.sys
 import std.bytes
 import std.fs
 import std.ioerror
@@ -65,13 +64,13 @@ type Options = {
 /// `index.html`, no SPA fallback, no dot files, 16 MiB, hashed names cached for a year
 /// (`immutable`), the rest revalidated (`no-cache`).
 fn options() -> Options {
-    Options(sys.lit("index.html"), None, false, 16777216, sys.lit("public, max-age=31536000, immutable"), sys.lit("no-cache"), false)
+    Options("index.html".bytes(), None, false, 16777216, "public, max-age=31536000, immutable".bytes(), "no-cache".bytes(), false)
 }
 
 impl Options {
     /// The file served (200) for a missing path without an extension, relative to the root.
     fn with_spa(self, file: str) -> Options {
-        Options(self.index, Some(sys.lit(file)), self.well_known, self.max_size, self.hashed_cache, self.other_cache, self.precompressed)
+        Options(self.index, Some(file.bytes()), self.well_known, self.max_size, self.hashed_cache, self.other_cache, self.precompressed)
     }
 
     /// Serves a `.gz` sibling instead of a file (`app.js.gz` for `app.js`) to a client whose
@@ -90,7 +89,7 @@ impl Options {
     }
 
     fn with_index(self, name: str) -> Options {
-        Options(sys.lit(name), self.spa, self.well_known, self.max_size, self.hashed_cache, self.other_cache, self.precompressed)
+        Options(name.bytes(), self.spa, self.well_known, self.max_size, self.hashed_cache, self.other_cache, self.precompressed)
     }
 
     fn with_max_size(self, n: usize) -> Options {
@@ -99,7 +98,7 @@ impl Options {
 
     /// The `Cache-Control` values of hashed files and of the others.
     fn with_cache(self, hashed: str, other: str) -> Options {
-        Options(self.index, self.spa, self.well_known, self.max_size, sys.lit(hashed), sys.lit(other), self.precompressed)
+        Options(self.index, self.spa, self.well_known, self.max_size, hashed.bytes(), other.bytes(), self.precompressed)
     }
 }
 
@@ -127,7 +126,7 @@ fn clean_path(rel: List[u8], well_known: bool) -> Option[List[List[u8]]] {
         if p.len() == 1 && p[0] == 46 { return None }
         if p.len() == 2 && p[0] == 46 && p[1] == 46 { return None }
         if p[0] == 46 {
-            if !(well_known && i == 1 && bytes.eq(p, sys.lit(".well-known"))) { return None }
+            if !(well_known && i == 1 && bytes.eq(p, ".well-known".bytes())) { return None }
         }
         out.push(p)
     }
@@ -147,9 +146,9 @@ private fn ext_of(name: List[u8]) -> List[u8] {
 fn media_type(name: List[u8]) -> List[u8] {
     let e = ext_of(name)
     for (x, t) in [("html", "text/html; charset=utf-8"), ("htm", "text/html; charset=utf-8"), ("css", "text/css; charset=utf-8"), ("js", "text/javascript; charset=utf-8"), ("mjs", "text/javascript; charset=utf-8"), ("json", "application/json"), ("map", "application/json"), ("wasm", "application/wasm"), ("txt", "text/plain; charset=utf-8"), ("md", "text/markdown; charset=utf-8"), ("csv", "text/csv; charset=utf-8"), ("xml", "application/xml"), ("svg", "image/svg+xml"), ("png", "image/png"), ("jpg", "image/jpeg"), ("jpeg", "image/jpeg"), ("gif", "image/gif"), ("webp", "image/webp"), ("avif", "image/avif"), ("ico", "image/x-icon"), ("woff", "font/woff"), ("woff2", "font/woff2"), ("ttf", "font/ttf"), ("otf", "font/otf"), ("pdf", "application/pdf"), ("webmanifest", "application/manifest+json"), ("mp4", "video/mp4"), ("webm", "video/webm"), ("mp3", "audio/mpeg"), ("wav", "audio/wav"), ("zip", "application/zip"), ("gz", "application/gzip")] {
-        if bytes.eq(e, sys.lit(x)) { return sys.lit(t) }
+        if bytes.eq(e, x.bytes()) { return t.bytes() }
     }
-    sys.lit("application/octet-stream")
+    "application/octet-stream".bytes()
 }
 
 private fn is_hex(c: u8) -> bool { (c >= 48 && c <= 57) || (c >= 97 && c <= 102) || (c >= 65 && c <= 70) }
@@ -216,8 +215,8 @@ fn etag(data: List[u8]) -> List[u8] {
 /// Whether an `If-None-Match` value matches `tag` (weak comparison; `*` matches).
 fn none_match(value: List[u8], tag: List[u8]) -> bool {
     for item in http.list_items(value) {
-        if bytes.eq(item, sys.lit("*")) { return true }
-        let w = if bytes.starts_with(item, sys.lit("W/")) { bytes.slice(item, 2, item.len()) } else { item }
+        if bytes.eq(item, "*".bytes()) { return true }
+        let w = if bytes.starts_with(item, "W/".bytes()) { bytes.slice(item, 2, item.len()) } else { item }
         if bytes.eq(w, tag) { return true }
     }
     false
@@ -230,7 +229,7 @@ type Dir = { root: List[u8], opts: Options }
 
 /// Opens `root` (a directory) for serving. Err if it does not exist or is not a directory.
 fn dir(root: str, opts: Options) -> Result[Dir, ioerror.Error] uses fs {
-    let canon = fs.canonical(sys.lit(root))?
+    let canon = fs.canonical(root.bytes())?
     if !fs.is_dir(canon) { return Err(ioerror.new(ioerror.InvalidInput, "static: the root is not a directory")) }
     if bytes.find_byte(opts.index, 47, 0).is_some() || opts.index.len() == 0 { return Err(ioerror.new(ioerror.InvalidInput, "static: the index is a file name")) }
     match opts.spa {
@@ -296,7 +295,7 @@ private fn gz_sibling(d: Dir, req: http.Request, canon: List[u8]) -> Option[List
         Some(f) => {}
         None => { return None }
     }
-    let c = match fs.canonical(bytes.concat(canon, sys.lit(".gz"))) {
+    let c = match fs.canonical(bytes.concat(canon, ".gz".bytes())) {
         Ok(x) => x
         Err(e) => { return None }
     }
@@ -325,9 +324,9 @@ private fn file_response(d: Dir, req: http.Request, name: List[u8], plain: List[
     }
     r.set_header("ETag", tag)
     r.set_header("Cache-Control", cache)
-    r.set_header("X-Content-Type-Options", sys.lit("nosniff"))
-    if d.opts.precompressed { r.set_header("Vary", sys.lit("Accept-Encoding")) }
-    if gz.is_some() { r.set_header("Content-Encoding", sys.lit("gzip")) }
+    r.set_header("X-Content-Type-Options", "nosniff".bytes())
+    if d.opts.precompressed { r.set_header("Vary", "Accept-Encoding".bytes()) }
+    if gz.is_some() { r.set_header("Content-Encoding", "gzip".bytes()) }
     if r.status == 304 { return r }
     r.set_header("Content-Type", media_type(name))
     r.body = data
@@ -339,9 +338,9 @@ impl Dir {
     fn handler(self, param: str) -> http.Handler uses fs {
         let d = self
         |req: http.Request| -> http.Response {
-            if !(bytes.eq(req.method, sys.lit("GET")) || bytes.eq(req.method, sys.lit("HEAD"))) {
+            if !(bytes.eq(req.method, "GET".bytes()) || bytes.eq(req.method, "HEAD".bytes())) {
                 let mut r = http.error_response(405)
-                r.set_header("Allow", sys.lit("GET, HEAD"))
+                r.set_header("Allow", "GET, HEAD".bytes())
                 return r
             }
             let rel = req.param(param).unwrap_or(List.new())
@@ -398,7 +397,7 @@ private fn slash_redirect(req: http.Request) -> http.Response {
 private fn spa(d: Dir, req: http.Request, segs: List[List[u8]]) -> http.Response uses fs {
     match d.opts.spa {
         Some(f) => {
-            if !bytes.eq(req.method, sys.lit("GET") ) && !bytes.eq(req.method, sys.lit("HEAD")) { return not_found() }
+            if !bytes.eq(req.method, "GET".bytes() ) && !bytes.eq(req.method, "HEAD".bytes()) { return not_found() }
             if segs.len() > 0 && bytes.find_byte(segs[segs.len() - 1], 46, 0).is_some() { return not_found() }
             let fsegs = match clean_path(f, false) {
                 Some(s) => s
@@ -422,6 +421,6 @@ private fn spa(d: Dir, req: http.Request, segs: List[List[u8]]) -> http.Response
 /// "/assets" (not ending in a slash). Err when the root cannot be served (`dir`).
 fn mount(inout r: router.Router, prefix: str, root: str, opts: Options) -> Result[(), ioerror.Error] uses fs {
     let d = dir(root, opts)?
-    r.route_bytes(sys.lit("GET"), bytes.concat(sys.lit(prefix), sys.lit("/*path")), d.handler("path"))
+    r.route_bytes("GET".bytes(), bytes.concat(prefix.bytes(), "/*path".bytes()), d.handler("path"))
     Ok(())
 }

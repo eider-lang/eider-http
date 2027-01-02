@@ -40,7 +40,6 @@
 //!   a header written first (http/client). The header goes out on the connection that is opened, not on a
 //!   reconnect.
 
-import core.sys
 import std.bytes
 import std.fd
 import std.ioerror
@@ -223,7 +222,7 @@ private fn sig_v2() -> List[u8] {
     s
 }
 
-private fn sig_v1() -> List[u8] { sys.lit("PROXY ") }
+private fn sig_v1() -> List[u8] { "PROXY ".bytes() }
 
 /// 0: `buf` and `sig` differ in a byte both have; 1: `buf` is shorter and a prefix of `sig`; 2: `buf` starts with `sig`.
 private fn sig_state(buf: List[u8], sig: List[u8]) -> i32 {
@@ -290,7 +289,7 @@ private fn v1_ip(s: List[u8], six: bool) -> Option[List[u8]] {
 }
 
 private fn decode_v1(buf: List[u8]) -> Decoded {
-    let end = match bytes.find(buf, sys.lit("\r\n"), 0) {
+    let end = match bytes.find(buf, "\r\n".bytes(), 0) {
         Some(at) => at
         None => {
             // no CRLF yet: more may come only while the line could still fit in 107 bytes with it
@@ -312,13 +311,13 @@ private fn decode_v1(buf: List[u8]) -> Decoded {
     let parts = bytes.split(line, 32)
     if parts.len() == 0 { return invalid("proxy protocol v1: no protocol") }
     let proto = parts[0].copy()
-    if bytes.eq(proto, sys.lit("UNKNOWN")) {
+    if bytes.eq(proto, "UNKNOWN".bytes()) {
         // everything after it, up to the CRLF, is ignored
         let h = Header(1, false, 0, UNSPEC, none_addr(), none_addr(), List.new(), List.new(), List.new(), List.new(), None, false)
         return Found(h, total)
     }
-    let six = bytes.eq(proto, sys.lit("TCP6"))
-    if !six && !bytes.eq(proto, sys.lit("TCP4")) { return invalid("proxy protocol v1: the protocol is not TCP4, TCP6 or UNKNOWN") }
+    let six = bytes.eq(proto, "TCP6".bytes())
+    if !six && !bytes.eq(proto, "TCP4".bytes()) { return invalid("proxy protocol v1: the protocol is not TCP4, TCP6 or UNKNOWN") }
     if parts.len() != 5 { return invalid("proxy protocol v1: expected two addresses and two ports, single-spaced") }
     let src = match v1_ip(parts[1].copy(), six) {
         Some(ip) => ip
@@ -466,8 +465,8 @@ fn encode_v1(src: net.Addr, dst: net.Addr) -> Result[List[u8], String] {
     let want: usize = if src.family == net.IPV4 { 4 } else { 16 }
     if src.ip.len() != want || dst.ip.len() != want { return Err(String.from("proxy protocol v1: bad address length")) }
     if src.port < 0 || src.port > 65535 || dst.port < 0 || dst.port > 65535 { return Err(String.from("proxy protocol v1: bad port")) }
-    let mut out = sys.lit("PROXY ")
-    bytes.append(inout out, sys.lit(if src.family == net.IPV4 { "TCP4 " } else { "TCP6 " }))
+    let mut out = "PROXY ".bytes()
+    bytes.append(inout out, if src.family == net.IPV4 { "TCP4 ".bytes() } else { "TCP6 ".bytes() })
     bytes.append(inout out, v1_text(src.ip))
     out.push(32)
     bytes.append(inout out, v1_text(dst.ip))
@@ -475,7 +474,7 @@ fn encode_v1(src: net.Addr, dst: net.Addr) -> Result[List[u8], String] {
     bytes.append(inout out, bytes.from_u64(src.port as u64))
     out.push(32)
     bytes.append(inout out, bytes.from_u64(dst.port as u64))
-    bytes.append(inout out, sys.lit("\r\n"))
+    bytes.append(inout out, "\r\n".bytes())
     Ok(out)
 }
 
@@ -488,7 +487,7 @@ private fn v1_text(ip: List[u8]) -> List[u8] {
 }
 
 /// `PROXY UNKNOWN`: a v1 header that says nothing about the client.
-fn v1_unknown() -> List[u8] { sys.lit("PROXY UNKNOWN\r\n") }
+fn v1_unknown() -> List[u8] { "PROXY UNKNOWN\r\n".bytes() }
 
 private fn addr_block(h: Header) -> Result[List[u8], String] {
     let mut out: List[u8] = List.new()
@@ -632,7 +631,7 @@ type Verdict = | Pass(peer: List[u8], ctx: List[http.Header]) | Drop(why: String
 fn is_trusted(t: proxy.Trust, peer: List[u8]) -> bool {
     match proxy.peer_ip(peer) {
         Some(ip) => t.trusts(ip)
-        None => t.unix && bytes.starts_with(peer, sys.lit("unix:"))
+        None => t.unix && bytes.starts_with(peer, "unix:".bytes())
     }
 }
 
@@ -650,7 +649,7 @@ fn peer_text(a: net.Addr) -> List[u8] {
     proxy.addr_text(ip, a.port)
 }
 
-private fn ctx_entry(name: str, value: List[u8]) -> http.Header { http.Header(sys.lit(name), value) }
+private fn ctx_entry(name: str, value: List[u8]) -> http.Header { http.Header(name.bytes(), value) }
 
 /// The client address and the request context a trusted header gives: `(peer, ctx)`; `real` is the connection's own
 /// address. A header with no address (UNKNOWN, LOCAL, UNSPEC) leaves `real`.

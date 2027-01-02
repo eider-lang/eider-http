@@ -28,7 +28,7 @@ import http.ws
 import compression
 import tls.config
 
-fn lit(s: str) -> List[u8] { sys.lit(s) }
+fn lit(s: str) -> List[u8] { s.bytes() }
 
 fn cat(a: str, b: String) -> String {
     let mut t = String.from(a)
@@ -128,7 +128,7 @@ fn ed() -> secure.ServerTls uses fs {
 }
 
 fn trust(root: str) -> secure.ClientTls uses fs {
-    secure.client_roots_pem(fs.read(sys.lit(root)).unwrap()).unwrap()
+    secure.client_roots_pem(fs.read(root.bytes()).unwrap()).unwrap()
 }
 
 fn loopback() -> net.Addr { net.ipv4(127, 0, 0, 1, 0) }
@@ -289,7 +289,7 @@ fn status_text(r: Result[http.Response, ioerror.Error]) -> String {
 fn client_certs() uses io, net, clock, threads, fs {
     print("-- client certificates")
     let dl = time.after_ms(30000)
-    let root = fs.read(sys.lit("tests/pki/root.pem")).unwrap()
+    let root = fs.read("tests/pki/root.pem".bytes()).unwrap()
     let id = config.identity_from_files(String.from("tests/pki/client.pem"), String.from("tests/pki/client.key")).unwrap()
     let good = trust("tests/pki/root.pem")
     let required = start(tls_config(ed().with_client_auth_pem(root, true).unwrap()), loopback())

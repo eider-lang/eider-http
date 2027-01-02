@@ -11,7 +11,6 @@
 //! rewrites the package's plain-text error responses (404, 405, 413, ...) the same way, so a
 //! service answers every error in one format.
 
-import core.sys
 import std.bytes
 import json
 import http
@@ -27,12 +26,12 @@ type FieldError = { location: List[u8], name: List[u8], detail: List[u8] }
 type ApiError = { status: i32, type_uri: List[u8], title: List[u8], detail: List[u8], errors: List[FieldError] }
 
 /// An error with the status's reason phrase as its title and `detail`.
-fn new(status: i32, detail: str) -> ApiError { with_detail(status, sys.lit(detail)) }
+fn new(status: i32, detail: str) -> ApiError { with_detail(status, detail.bytes()) }
 
 /// `new` with a computed detail.
 fn with_detail(status: i32, detail: List[u8]) -> ApiError {
     let mut title = http.reason(status)
-    if title.len() == 0 { title = sys.lit("Error") }
+    if title.len() == 0 { title = "Error".bytes() }
     ApiError(status, List.new(), title, detail, List.new())
 }
 
@@ -48,49 +47,49 @@ impl ApiError {
     /// With a `type` URI (a page that documents this kind of error) and its own title.
     fn typed(self, uri: str, title: str) -> ApiError {
         let mut e = self.copy()
-        e.type_uri = sys.lit(uri)
-        e.title = sys.lit(title)
+        e.type_uri = uri.bytes()
+        e.title = title.bytes()
         e
     }
 
     /// With one more wrong part (see FieldError).
     fn field(self, location: str, name: List[u8], detail: List[u8]) -> ApiError {
         let mut e = self.copy()
-        e.errors.push(FieldError(sys.lit(location), name, detail))
+        e.errors.push(FieldError(location.bytes(), name, detail))
         e
     }
 
     /// The problem as JSON text (members in a fixed order: type, title, status, detail,
     /// errors).
     fn body(self) -> List[u8] {
-        let mut out = sys.lit("{{\"type\":")
+        let mut out = "{{\"type\":".bytes()
         if self.type_uri.len() == 0 {
-            json.quote_into(inout out, sys.lit("about:blank"))
+            json.quote_into(inout out, "about:blank".bytes())
         } else {
             json.quote_into(inout out, self.type_uri)
         }
-        bytes.append(inout out, sys.lit(",\"title\":"))
+        bytes.append(inout out, ",\"title\":".bytes())
         json.quote_into(inout out, self.title)
-        bytes.append(inout out, sys.lit(",\"status\":"))
+        bytes.append(inout out, ",\"status\":".bytes())
         bytes.append(inout out, bytes.from_i64(self.status as i64))
         if self.detail.len() > 0 {
-            bytes.append(inout out, sys.lit(",\"detail\":"))
+            bytes.append(inout out, ",\"detail\":".bytes())
             json.quote_into(inout out, self.detail)
         }
         if self.errors.len() > 0 {
-            bytes.append(inout out, sys.lit(",\"errors\":["))
+            bytes.append(inout out, ",\"errors\":[".bytes())
             for i in 0..self.errors.len() {
                 let f = self.errors[i]
                 if i > 0 { out.push(44) }
-                bytes.append(inout out, sys.lit("{{\"in\":"))
+                bytes.append(inout out, "{{\"in\":".bytes())
                 json.quote_into(inout out, f.location)
-                if bytes.eq(f.location, sys.lit("body")) {
-                    bytes.append(inout out, sys.lit(",\"pointer\":"))
+                if bytes.eq(f.location, "body".bytes()) {
+                    bytes.append(inout out, ",\"pointer\":".bytes())
                 } else {
-                    bytes.append(inout out, sys.lit(",\"name\":"))
+                    bytes.append(inout out, ",\"name\":".bytes())
                 }
                 json.quote_into(inout out, f.name)
-                bytes.append(inout out, sys.lit(",\"detail\":"))
+                bytes.append(inout out, ",\"detail\":".bytes())
                 json.quote_into(inout out, f.detail)
                 out.push(125)
             }
@@ -110,14 +109,14 @@ impl ApiError {
 /// A JSON pointer (RFC 6901) as a URI fragment: "#" then each token after "/", with `~` as
 /// `~0` and `/` as `~1`.
 fn pointer(tokens: List[List[u8]]) -> List[u8] {
-    let mut out = sys.lit("#")
+    let mut out = "#".bytes()
     for t in tokens {
         out.push(47)
         for c in t {
             if c == 126 {
-                bytes.append(inout out, sys.lit("~0"))
+                bytes.append(inout out, "~0".bytes())
             } else if c == 47 {
-                bytes.append(inout out, sys.lit("~1"))
+                bytes.append(inout out, "~1".bytes())
             } else {
                 out.push(c)
             }

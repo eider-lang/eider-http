@@ -32,7 +32,6 @@
 //! trusted only after `allow_unix()`. `0.0.0.0/0` and `::/0` are refused: trusting every address
 //! is the same as trusting the client.
 
-import core.sys
 import std.bytes
 import std.net
 import http
@@ -123,10 +122,10 @@ fn parse_ip(s: List[u8]) -> Option[List[u8]] {
     // IPv6
     let mut head: List[u8] = List.new()
     let mut tail: List[u8] = List.new()
-    match bytes.find(s, sys.lit("::"), 0) {
+    match bytes.find(s, "::".bytes(), 0) {
         Some(at) => {
             let rest = bytes.slice(s, at + 2, s.len())
-            if bytes.find(rest, sys.lit("::"), 0).is_some() { return None }
+            if bytes.find(rest, "::".bytes(), 0).is_some() { return None }
             // ":::" is not "::" followed by a colon
             if rest.len() > 0 && rest[0] == 58 { return None }
             match groups(bytes.slice(s, 0, at), false) {
@@ -173,7 +172,7 @@ private fn mapped(ip: List[u8]) -> List[u8] {
 /// "10.0.0.0/8", "fd00::/8", or one host ("192.168.1.5", "::1"). A range of every address
 /// (/0) is refused.
 fn parse_cidr(s: str) -> Result[Cidr, String] {
-    let t = sys.lit(s)
+    let t = s.bytes()
     let mut addr = t.copy()
     let mut bits: Option[i64] = None
     match bytes.find_byte(t, 47, 0) {
@@ -336,7 +335,7 @@ fn peer_ip(peer: List[u8]) -> Option[List[u8]] {
 /// All the header lines called `name` as one comma-separated value, in order; None when there
 /// is none or the whole is longer than `max`.
 private fn joined(hs: List[http.Header], name: str, max: usize) -> Option[List[u8]] {
-    let want = sys.lit(name)
+    let want = name.bytes()
     let mut out: List[u8] = List.new()
     let mut any = false
     for h in hs {
@@ -392,7 +391,7 @@ private fn for_value(elem: List[u8]) -> Option[List[u8]] {
             None => { return None }
         }
         let name = http.lower(bytes.slice(t, 0, eq))
-        if !bytes.eq(name, sys.lit("for")) { continue }
+        if !bytes.eq(name, "for".bytes()) { continue }
         if found.is_some() { return None }
         let v = bytes.slice(t, eq + 1, t.len())
         if v.len() >= 2 && v[0] == 34 {
@@ -430,7 +429,7 @@ fn client_of(trust: Trust, hs: List[http.Header], peer: List[u8]) -> Option[(Lis
         Some((ip, port)) => ip
         None => {
             // not an address: a unix-socket peer
-            if !(trust.unix && bytes.starts_with(peer, sys.lit("unix:"))) { return None }
+            if !(trust.unix && bytes.starts_with(peer, "unix:".bytes())) { return None }
             List.new()
         }
     }

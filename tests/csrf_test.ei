@@ -2,14 +2,13 @@
 // requests (cookie, header, session binding, expiry, Origin, Sec-Fetch-Site, duplicates), the
 // token cookie handed out on safe requests, the form flavour, and the cookie helper.
 
-import core.sys
 import std.bytes
 import std.io
 import std.time
 import http
 import http.csrf
 
-fn lit(s: str) -> List[u8] { sys.lit(s) }
+fn lit(s: str) -> List[u8] { s.bytes() }
 
 fn key() -> List[u8] { lit("0123456789abcdef0123456789abcdef") }
 

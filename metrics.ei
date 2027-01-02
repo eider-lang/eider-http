@@ -16,7 +16,6 @@
 //! copies (one Lock), so the handler that serves it and the wrapper that counts see the same
 //! numbers from every worker thread.
 
-import core.sys
 import std.bytes
 import std.sort
 import std.sync
@@ -54,9 +53,9 @@ fn by_route(m: Metrics) -> Metrics { Metrics(m.st, m.bounds_us, true, m.sources)
 /// The method as a label value (see the module comment).
 fn method_label(m: List[u8]) -> List[u8] {
     for k in ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"] {
-        if bytes.eq(m, sys.lit(k)) { return m }
+        if bytes.eq(m, k.bytes()) { return m }
     }
-    sys.lit("OTHER")
+    "OTHER".bytes()
 }
 
 /// Microseconds as seconds in decimal ("0.005", "2.5", "10").
@@ -115,7 +114,7 @@ private fn escape(v: List[u8]) -> List[u8] {
 }
 
 private fn line(inout out: List[u8], s: str) {
-    bytes.append(inout out, sys.lit(s))
+    bytes.append(inout out, s.bytes())
     out.push(10)
 }
 
@@ -127,17 +126,17 @@ fn gauge_text(name: str, help: str, value: i64) -> List[u8] { series_text(name, 
 
 private fn series_text(name: str, help: str, kind: str, value: i64) -> List[u8] {
     let mut out: List[u8] = List.new()
-    bytes.append(inout out, sys.lit("# HELP "))
-    bytes.append(inout out, sys.lit(name))
+    bytes.append(inout out, "# HELP ".bytes())
+    bytes.append(inout out, name.bytes())
     out.push(32)
-    bytes.append(inout out, sys.lit(help))
+    bytes.append(inout out, help.bytes())
     out.push(10)
-    bytes.append(inout out, sys.lit("# TYPE "))
-    bytes.append(inout out, sys.lit(name))
+    bytes.append(inout out, "# TYPE ".bytes())
+    bytes.append(inout out, name.bytes())
     out.push(32)
-    bytes.append(inout out, sys.lit(kind))
+    bytes.append(inout out, kind.bytes())
     out.push(10)
-    bytes.append(inout out, sys.lit(name))
+    bytes.append(inout out, name.bytes())
     out.push(32)
     bytes.append(inout out, bytes.from_i64(value))
     out.push(10)
@@ -196,7 +195,7 @@ impl Metrics {
             m.leave()
             let route = match resp.get_ctx("operation") {
                 Some(o) => o
-                None => resp.get_ctx("route").unwrap_or(sys.lit("unmatched"))
+                None => resp.get_ctx("route").unwrap_or("unmatched".bytes())
             }
             m.observe_route(req.method, route, resp.status, d)
             resp
@@ -229,21 +228,21 @@ impl Metrics {
         line(inout out, "# HELP http_requests_total Requests answered, by method and status code.")
         line(inout out, "# TYPE http_requests_total counter")
         for k in keys {
-            bytes.append(inout out, sys.lit("http_requests_total{{method=\""))
+            bytes.append(inout out, "http_requests_total{{method=\"".bytes())
             bytes.append(inout out, k.method)
             if self.per_route {
-                bytes.append(inout out, sys.lit("\",route=\""))
+                bytes.append(inout out, "\",route=\"".bytes())
                 bytes.append(inout out, escape(k.route))
             }
-            bytes.append(inout out, sys.lit("\",code=\""))
+            bytes.append(inout out, "\",code=\"".bytes())
             bytes.append(inout out, bytes.from_i64(k.code as i64))
-            bytes.append(inout out, sys.lit("\"}} "))
+            bytes.append(inout out, "\"}} ".bytes())
             bytes.append(inout out, bytes.from_i64(s.counts.get(k).unwrap_or(0)))
             out.push(10)
         }
         line(inout out, "# HELP http_requests_in_flight Requests being handled now.")
         line(inout out, "# TYPE http_requests_in_flight gauge")
-        bytes.append(inout out, sys.lit("http_requests_in_flight "))
+        bytes.append(inout out, "http_requests_in_flight ".bytes())
         bytes.append(inout out, bytes.from_i64(s.in_flight))
         out.push(10)
         line(inout out, "# HELP http_request_duration_seconds Time to answer a request.")
@@ -270,22 +269,22 @@ impl Metrics {
             }
             let mut lab: List[u8] = List.new()
             if self.per_route {
-                bytes.append(inout lab, sys.lit("route=\""))
+                bytes.append(inout lab, "route=\"".bytes())
                 bytes.append(inout lab, escape(label))
-                bytes.append(inout lab, sys.lit("\","))
+                bytes.append(inout lab, "\",".bytes())
             }
             for i in 0..self.bounds_us.len() {
-                bytes.append(inout out, sys.lit("http_request_duration_seconds_bucket{{"))
+                bytes.append(inout out, "http_request_duration_seconds_bucket{{".bytes())
                 bytes.append(inout out, lab)
-                bytes.append(inout out, sys.lit("le=\""))
+                bytes.append(inout out, "le=\"".bytes())
                 bytes.append(inout out, seconds_text(self.bounds_us[i]))
-                bytes.append(inout out, sys.lit("\"}} "))
+                bytes.append(inout out, "\"}} ".bytes())
                 bytes.append(inout out, bytes.from_i64(h.buckets[i]))
                 out.push(10)
             }
-            bytes.append(inout out, sys.lit("http_request_duration_seconds_bucket{{"))
+            bytes.append(inout out, "http_request_duration_seconds_bucket{{".bytes())
             bytes.append(inout out, lab)
-            bytes.append(inout out, sys.lit("le=\"+Inf\"}} "))
+            bytes.append(inout out, "le=\"+Inf\"}} ".bytes())
             bytes.append(inout out, bytes.from_i64(h.count))
             out.push(10)
             let mut tail: List[u8] = List.new()
@@ -294,12 +293,12 @@ impl Metrics {
                 bytes.append(inout tail, bytes.slice(lab, 0, lab.len() - 1))
                 tail.push(125)
             }
-            bytes.append(inout out, sys.lit("http_request_duration_seconds_sum"))
+            bytes.append(inout out, "http_request_duration_seconds_sum".bytes())
             bytes.append(inout out, tail)
             out.push(32)
             bytes.append(inout out, ns_seconds(h.sum_ns))
             out.push(10)
-            bytes.append(inout out, sys.lit("http_request_duration_seconds_count"))
+            bytes.append(inout out, "http_request_duration_seconds_count".bytes())
             bytes.append(inout out, tail)
             out.push(32)
             bytes.append(inout out, bytes.from_i64(h.count))

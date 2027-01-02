@@ -1,5 +1,4 @@
 // A handler that waits long learns that its client has left (server.wait_or_gone).
-import core.sys
 import std.bytes
 import std.chan
 import std.fd
@@ -10,7 +9,7 @@ import std.time
 import http
 import http.server
 
-fn lit(s: str) -> List[u8] { sys.lit(s) }
+fn lit(s: str) -> List[u8] { s.bytes() }
 
 fn main() uses io, net, clock, threads {
     let heard: chan.Channel[String] = chan.bounded(16)

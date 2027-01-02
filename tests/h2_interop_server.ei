@@ -24,7 +24,7 @@ import http.server
 import http.secure
 import http.h2
 
-fn lit(s: str) -> List[u8] { sys.lit(s) }
+fn lit(s: str) -> List[u8] { s.bytes() }
 
 fn main() uses io, net, clock, threads, fs {
     let a = env.args()

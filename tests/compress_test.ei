@@ -26,7 +26,7 @@ import http.service
 import http.static
 import http.testing
 
-fn lit(s: str) -> List[u8] { sys.lit(s) }
+fn lit(s: str) -> List[u8] { s.bytes() }
 
 fn text_body(n: usize) -> List[u8] {
     let mut b: List[u8] = List.new()

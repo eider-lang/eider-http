@@ -25,7 +25,6 @@
 // the program, so it is not for the public internet: keep `remote` false or put the
 // endpoints behind authentication (middleware.bearer).
 
-import core.sys
 import std.bytes
 import std.atomic
 import std.profile
@@ -45,15 +44,15 @@ fn options() -> Options { Options(false, false, 60, atomic.new(0)) }
 /// `h` with every request under the label `method`.
 fn labels(h: http.Handler) -> http.Handler {
     |req: http.Request| -> http.Response {
-        profile.with_label_bytes(sys.lit("method"), req.method, || -> http.Response { h(req) })
+        profile.with_label_bytes("method".bytes(), req.method, || -> http.Response { h(req) })
     }
 }
 
 /// One route's handler under the labels `method` and `route`.
 private fn route_labels(method: List[u8], pattern: List[u8], h: http.Handler) -> http.Handler {
     |req: http.Request| -> http.Response {
-        profile.with_label_bytes(sys.lit("method"), method, || -> http.Response {
-            profile.with_label_bytes(sys.lit("route"), pattern, || -> http.Response { h(req) })
+        profile.with_label_bytes("method".bytes(), method, || -> http.Response {
+            profile.with_label_bytes("route".bytes(), pattern, || -> http.Response { h(req) })
         })
     }
 }
@@ -89,7 +88,7 @@ private fn refusal(o: Options, req: http.Request) -> Option[http.Response] {
 
 private fn profile_response(data: List[u8]) -> http.Response {
     let mut r = http.respond(200, "application/x-eider-profile", data)
-    r.set_header("Cache-Control", sys.lit("no-store"))
+    r.set_header("Cache-Control", "no-store".bytes())
     r
 }
 
@@ -101,7 +100,7 @@ fn profile_handler(o: Options) -> http.Handler uses fs, io, clock {
             None => {}
         }
         let mut secs: i64 = 10
-        match http.query_value(req.query, sys.lit("seconds")) {
+        match http.query_value(req.query, "seconds".bytes()) {
             Some(v) => {
                 match bytes.parse_u64(v) {
                     Some(n) => {

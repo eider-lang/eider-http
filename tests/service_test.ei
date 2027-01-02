@@ -2,7 +2,6 @@
 // limiting that exempts the probes, forwarded headers from untrusted peers, and a real server
 // that turns readiness 503 on the stop signal but keeps serving through the drain delay.
 
-import core.sys
 import std.bytes
 import std.io
 import logging
@@ -19,7 +18,7 @@ import http.ratelimit
 import http.service
 import http.testing
 
-fn lit(s: str) -> List[u8] { sys.lit(s) }
+fn lit(s: str) -> List[u8] { s.bytes() }
 
 fn has(s: List[u8], n: str) -> bool { bytes.find(s, lit(n), 0).is_some() }
 

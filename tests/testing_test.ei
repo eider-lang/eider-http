@@ -9,7 +9,7 @@ import http
 import http.router
 import http.testing
 
-fn lit(s: str) -> List[u8] { sys.lit(s) }
+fn lit(s: str) -> List[u8] { s.bytes() }
 
 fn app() -> http.Handler {
     let mut rt = router.new()

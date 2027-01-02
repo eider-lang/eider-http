@@ -22,7 +22,7 @@ import http.secure
 import http.cookiejar
 import http.transport
 
-fn lit(s: str) -> List[u8] { sys.lit(s) }
+fn lit(s: str) -> List[u8] { s.bytes() }
 
 fn num(n: i64) -> String { String.from_int(n) }
 
@@ -110,7 +110,7 @@ fn ed(h2on: bool) -> secure.ServerTls uses fs {
 }
 
 fn trust(root: str) -> secure.ClientTls uses fs {
-    secure.client_roots_pem(fs.read(sys.lit(root)).unwrap()).unwrap()
+    secure.client_roots_pem(fs.read(root.bytes()).unwrap()).unwrap()
 }
 
 fn start_tls(h2on: bool, any: bool) -> Rig uses io, net, clock, threads, fs {

@@ -380,7 +380,7 @@ private fn reject(c: i32, cfg: Config) uses net, io, clock {
         return
     }
     let mut r = http.error_response(503)
-    r.set_header("Retry-After", sys.lit("1"))
+    r.set_header("Retry-After", "1".bytes())
     match http.write_response(r, false, false, date_of(cfg)) {
         Ok(b) => {
             let z = net.send(c, b)
@@ -488,7 +488,7 @@ private fn pull_once(inout l: Link, max: usize, dl: time.Deadline, t: transport.
             parse.Wait => {
                 if l.parser.wants_continue() {
                     l.parser.continue_sent()
-                    let cont = sys.lit("HTTP/1.1 100 Continue\r\n\r\n")
+                    let cont = "HTTP/1.1 100 Continue\r\n\r\n".bytes()
                     if !t.send_by(cont, time.after(cfg.write_timeout)) { return Err(ioerror.new(ioerror.BrokenPipe, "the client went away")) }
                 }
                 match wait_conn(t, sig, limit) {
@@ -689,7 +689,7 @@ private fn run_stream(t: transport.Transport, sig: Sig, resp: http.Response, stm
     match length {
         // the client is waiting for the rest: only the end of the connection tells it
         Some(n) => { if sent_so_far.get() != n { return 2 } }
-        None => { if chunks && !t.send_by(sys.lit("0\r\n\r\n"), time.after(cfg.write_timeout)) { return 2 } }
+        None => { if chunks && !t.send_by("0\r\n\r\n".bytes(), time.after(cfg.write_timeout)) { return 2 } }
     }
     if keep { return 0 }
     1
@@ -762,8 +762,8 @@ private fn serve_h2(t: transport.Transport, pre: List[u8], peer: List[u8], h: ht
     let mut ctx: List[http.Header] = List.new()
     match t.sec {
         Some(sc) => {
-            ctx.push(http.Header(sys.lit("tls"), sc.suite.bytes()))
-            if sc.peer_certs.len() > 0 { ctx.push(http.Header(sys.lit("tls_client_cert"), sc.peer_certs[0].copy())) }
+            ctx.push(http.Header("tls".bytes(), sc.suite.bytes()))
+            if sc.peer_certs.len() > 0 { ctx.push(http.Header("tls_client_cert".bytes(), sc.peer_certs[0].copy())) }
         }
         None => {}
     }
@@ -791,7 +791,7 @@ private fn serve_slot(t: transport.Transport, peer: List[u8], h: http.Handler, c
     parser.set_plan(cfg.plan)
     let mut served: u32 = 0
     // what the context of every request starts with; made once, as it is the same for all
-    let known = if cfg.watch { List[http.Header(sys.lit(WATCHED), bytes.from_i64(t.fd as i64))] } else { List.new() }
+    let known = if cfg.watch { List[http.Header(WATCHED.bytes(), bytes.from_i64(t.fd as i64))] } else { List.new() }
     // the Date header text, made again when the second changes
     let mut date_at: i64 = -1
     let mut date_txt: List[u8] = List.new()
@@ -850,7 +850,7 @@ private fn serve_slot(t: transport.Transport, peer: List[u8], h: http.Handler, c
                 parse.More => {
                     if parser.wants_continue() {
                         parser.continue_sent()
-                        let cont = sys.lit("HTTP/1.1 100 Continue\r\n\r\n")
+                        let cont = "HTTP/1.1 100 Continue\r\n\r\n".bytes()
                         if !t.send_by(cont, time.after(cfg.write_timeout)) { end = 2 }
                     }
                     if end == 0 && stopping && parser.idle() {

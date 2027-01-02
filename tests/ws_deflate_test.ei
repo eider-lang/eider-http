@@ -18,7 +18,7 @@ import http.client
 import http.ws
 import http.wsext
 
-fn lit(s: str) -> List[u8] { sys.lit(s) }
+fn lit(s: str) -> List[u8] { s.bytes() }
 
 fn hex(b: List[u8]) -> String { encoding.hex(b) }
 

@@ -52,7 +52,6 @@
 //! `Set-Cookie` responses, say). `http/service` turns response compression on for the
 //! allow-listed types; `no_compression()` turns it off.
 
-import core.sys
 import std.bytes
 import std.ioerror
 import std.sync
@@ -78,7 +77,7 @@ private fn never_skip(req: http.Request, resp: http.Response) -> bool { false }
 fn options() -> Options {
     let mut ts: List[List[u8]] = List.new()
     for t in ["text/*", "application/json", "application/*+json", "application/xml", "application/*+xml", "application/javascript", "application/x-javascript", "image/svg+xml"] {
-        ts.push(sys.lit(t))
+        ts.push(t.bytes())
     }
     Options(6, false, 3, 1024, ts, never_skip)
 }
@@ -105,7 +104,7 @@ impl Options {
     /// (`text/*`, `application/*+json`), compared with the lowercased type and no parameters.
     fn with_type(self, pattern: str) -> Options {
         let mut ts = self.types.copy()
-        ts.push(sys.lit(pattern))
+        ts.push(pattern.bytes())
         Options(self.level, self.zstd, self.zstd_level, self.min_size, ts, self.skip)
     }
 
@@ -124,7 +123,7 @@ impl Options {
 /// mark is in `Response.ctx`; it is never sent).
 fn never(resp: http.Response) -> http.Response {
     let mut r = resp.copy()
-    r.set_ctx("compress", sys.lit("never"))
+    r.set_ctx("compress", "never".bytes())
     r
 }
 
@@ -159,11 +158,11 @@ private fn allowed(o: Options, resp: http.Response) -> bool {
 
 // ---- responses
 
-private fn is_method(m: List[u8], name: str) -> bool { bytes.eq(m, sys.lit(name)) }
+private fn is_method(m: List[u8], name: str) -> bool { bytes.eq(m, name.bytes()) }
 
 /// The values of every header field called `name`, joined with commas.
 fn joined(hs: List[http.Header], name: str) -> List[u8] {
-    let key = sys.lit(name)
+    let key = name.bytes()
     let mut out: List[u8] = List.new()
     for h in hs {
         if http.eq_ci(h.name, key) {
@@ -175,8 +174,8 @@ fn joined(hs: List[http.Header], name: str) -> List[u8] {
 }
 
 private fn replaced(hs: List[http.Header], name: str, value: List[u8]) -> List[http.Header] {
-    let mut out = http.without(hs, sys.lit(name))
-    out.push(http.Header(sys.lit(name), value))
+    let mut out = http.without(hs, name.bytes())
+    out.push(http.Header(name.bytes(), value))
     out
 }
 
@@ -184,8 +183,8 @@ private fn replaced(hs: List[http.Header], name: str, value: List[u8]) -> List[h
 private fn weakened(hs: List[http.Header]) -> List[http.Header] {
     let mut out: List[http.Header] = List.new()
     for h in hs {
-        if http.eq_ci(h.name, sys.lit("etag")) && !bytes.starts_with(h.value, sys.lit("W/")) {
-            out.push(http.Header(h.name, bytes.concat(sys.lit("W/"), h.value)))
+        if http.eq_ci(h.name, "etag".bytes()) && !bytes.starts_with(h.value, "W/".bytes()) {
+            out.push(http.Header(h.name, bytes.concat("W/".bytes(), h.value)))
         } else {
             out.push(h)
         }
@@ -194,9 +193,9 @@ private fn weakened(hs: List[http.Header]) -> List[http.Header] {
 }
 
 private fn with_vary(r: http.Response) -> http.Response {
-    if http.has_token(r.headers, sys.lit("vary"), sys.lit("accept-encoding")) || http.has_token(r.headers, sys.lit("vary"), sys.lit("*")) { return r }
+    if http.has_token(r.headers, "vary".bytes(), "accept-encoding".bytes()) || http.has_token(r.headers, "vary".bytes(), "*".bytes()) { return r }
     let mut out = r.copy()
-    out.set_header("Vary", sys.lit("Accept-Encoding"))
+    out.set_header("Vary", "Accept-Encoding".bytes())
     out
 }
 
@@ -206,12 +205,12 @@ private fn candidate(o: Options, req: http.Request, resp: http.Response) -> bool
     let st = resp.status
     if st < 200 || st == 204 || st == 205 || st == 206 || st == 304 { return false }
     if resp.stream.is_some() && resp.stream.unwrap().raw { return false }
-    if http.count(resp.headers, sys.lit("content-range")) > 0 { return false }
+    if http.count(resp.headers, "content-range".bytes()) > 0 { return false }
     if resp.get_ctx("compress").is_some() { return false }
-    if http.has_token(resp.headers, sys.lit("cache-control"), sys.lit("no-transform")) { return false }
+    if http.has_token(resp.headers, "cache-control".bytes(), "no-transform".bytes()) { return false }
     // an existing Content-Encoding (other than the identity token) means encoded already
     for t in http.list_items(joined(resp.headers, "content-encoding")) {
-        if !http.eq_ci(t, sys.lit("identity")) { return false }
+        if !http.eq_ci(t, "identity".bytes()) { return false }
     }
     if !allowed(o, resp) { return false }
     let skip = o.skip
@@ -228,7 +227,7 @@ private fn offered(o: Options) -> List[codec.Format] {
 
 private fn event_stream(resp: http.Response) -> bool {
     match resp.header("content-type") {
-        Some(v) => bytes.eq(http.media_type(v), sys.lit("text/event-stream"))
+        Some(v) => bytes.eq(http.media_type(v), "text/event-stream".bytes())
         None => false
     }
 }
@@ -243,9 +242,9 @@ private fn level_for(o: Options, f: codec.Format) -> i32 {
 private fn wrap_headers(r: http.Response, f: codec.Format) -> http.Response {
     let mut out = r.copy()
     out.headers = weakened(r.headers)
-    out.headers = http.without(out.headers, sys.lit("content-encoding"))
-    out.headers = http.without(out.headers, sys.lit("content-length"))
-    out.set_header("Content-Encoding", sys.lit(codec.name(f)))
+    out.headers = http.without(out.headers, "content-encoding".bytes())
+    out.headers = http.without(out.headers, "content-length".bytes())
+    out.set_header("Content-Encoding", codec.name(f).bytes())
     out
 }
 
@@ -309,7 +308,7 @@ fn compress_response(o: Options, req: http.Request, resp: http.Response) -> http
     if small { return resp }
     let r = with_vary(resp)
     if is_method(req.method, "HEAD") { return r }
-    if http.count(req.headers, sys.lit("range")) > 0 { return r }
+    if http.count(req.headers, "range".bytes()) > 0 { return r }
     let f = match codec.negotiate(joined(req.headers, "accept-encoding"), offered(o)) {
         Some(x) => x
         None => { return r }
@@ -357,12 +356,12 @@ private fn from_error(e: compression.Error) -> Failure {
 /// for `transfer` the `Transfer-Encoding`'s without the final `chunked`.
 fn codings(hs: List[http.Header], transfer: bool) -> List[List[u8]] {
     let mut items = http.list_items(joined(hs, if transfer { "transfer-encoding" } else { "content-encoding" }))
-    if transfer && items.len() > 0 && http.eq_ci(items[items.len() - 1], sys.lit("chunked")) {
+    if transfer && items.len() > 0 && http.eq_ci(items[items.len() - 1], "chunked".bytes()) {
         items = bytes_prefix(items, items.len() - 1)
     }
     let mut out: List[List[u8]] = List.new()
     for t in items {
-        if !http.eq_ci(t, sys.lit("identity")) { out.push(t) }
+        if !http.eq_ci(t, "identity".bytes()) { out.push(t) }
     }
     out
 }
@@ -398,10 +397,10 @@ fn decode_body(f: codec.Format, body: List[u8], lim: compression.Limits) -> Resu
 private fn decoded_headers(hs: List[http.Header], transfer: bool, n: usize) -> List[http.Header] {
     let mut out: List[http.Header] = List.new()
     if transfer {
-        out = replaced(hs, "transfer-encoding", sys.lit("chunked"))
+        out = replaced(hs, "transfer-encoding", "chunked".bytes())
     } else {
-        out = http.without(hs, sys.lit("content-encoding"))
-        if http.count(out, sys.lit("content-length")) > 0 {
+        out = http.without(hs, "content-encoding".bytes())
+        if http.count(out, "content-length".bytes()) > 0 {
             out = replaced(out, "content-length", bytes.from_u64(n as u64))
         }
     }
@@ -422,7 +421,7 @@ fn decode_request(req: http.Request, transfer: bool, lim: compression.Limits) ->
         Some(b) => {
             out.stream = Some(decoding_body(b, f, lim))
             out.headers = decoded_headers(req.headers, transfer, 0)
-            out.headers = http.without(out.headers, sys.lit("content-length"))
+            out.headers = http.without(out.headers, "content-length".bytes())
         }
         None => {
             if req.body.len() == 0 { return Ok(req) }

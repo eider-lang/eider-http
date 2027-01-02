@@ -16,7 +16,6 @@
 //! - `drain()` is one-way and shared by every copy (`http/service` calls it on SIGTERM).
 //! Responses are `no-store`.
 
-import core.sys
 import std.bytes
 import std.atomic
 import std.task
@@ -35,7 +34,7 @@ impl Health {
     /// anything else is replaced by `_` in the answer).
     fn check(self, name: str, f: fn() -> Result[(), String]) -> Health {
         let mut cs = self.checks.copy()
-        cs.push(Check(clean(sys.lit(name)), f))
+        cs.push(Check(clean(name.bytes()), f))
         Health(self.draining, cs)
     }
 
@@ -64,17 +63,17 @@ impl Health {
 
     /// The liveness handler.
     fn live(self) -> http.Handler {
-        |q: http.Request| -> http.Response { reply(200, sys.lit("{{\"status\":\"ok\"}}")) }
+        |q: http.Request| -> http.Response { reply(200, "{{\"status\":\"ok\"}}".bytes()) }
     }
 
     /// The readiness handler.
     fn ready(self) -> http.Handler {
         let hl = self
         |q: http.Request| -> http.Response {
-            if hl.draining() { return reply(503, sys.lit("{{\"status\":\"draining\"}}")) }
+            if hl.draining() { return reply(503, "{{\"status\":\"draining\"}}".bytes()) }
             let bad = hl.failing()
-            if bad.len() == 0 { return reply(200, sys.lit("{{\"status\":\"ok\"}}")) }
-            let mut b = sys.lit("{{\"status\":\"failing\",\"failed\":[")
+            if bad.len() == 0 { return reply(200, "{{\"status\":\"ok\"}}".bytes()) }
+            let mut b = "{{\"status\":\"failing\",\"failed\":[".bytes()
             let mut first = true
             for n in bad {
                 if !first { b.push(44) }
@@ -83,7 +82,7 @@ impl Health {
                 bytes.append(inout b, n)
                 b.push(34)
             }
-            bytes.append(inout b, sys.lit("]}}"))
+            bytes.append(inout b, "]}}".bytes())
             reply(503, b)
         }
     }
@@ -105,6 +104,6 @@ private fn clean(n: List[u8]) -> List[u8] {
 
 private fn reply(status: i32, body: List[u8]) -> http.Response {
     let mut r = http.json_response(status, body)
-    r.set_header("Cache-Control", sys.lit("no-store"))
+    r.set_header("Cache-Control", "no-store".bytes())
     r
 }

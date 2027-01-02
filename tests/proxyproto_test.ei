@@ -11,7 +11,7 @@ import http
 import http.proxy
 import http.proxyproto
 
-fn lit(s: str) -> List[u8] { sys.lit(s) }
+fn lit(s: str) -> List[u8] { s.bytes() }
 
 /// Hex text (spaces ignored) as bytes.
 fn hx(s: str) -> List[u8] {

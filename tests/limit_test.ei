@@ -4,7 +4,6 @@
 // channels and from the limiter's own counters (a helper polls `counts()` until a waiter has
 // queued: the poll decides when to go on, never what is printed). Nothing prints a duration.
 
-import core.sys
 import std.atomic
 import std.bytes
 import std.io
@@ -21,7 +20,7 @@ import http.router
 import http.server
 import http.testing
 
-fn lit(s: str) -> List[u8] { sys.lit(s) }
+fn lit(s: str) -> List[u8] { s.bytes() }
 
 fn say(label: str, n: i64) uses io {
     let mut l = lit(label)

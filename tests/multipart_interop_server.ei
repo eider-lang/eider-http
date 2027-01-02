@@ -8,7 +8,6 @@
 // field, a text file, a binary file, a name that needs filename*) with its Content-Type, for Python's
 // parser. GET /quit stops the server. Prints `listening <port>` once it is up.
 
-import core.sys
 import std.bytes
 import std.io
 import std.net
@@ -18,7 +17,7 @@ import http.multipart
 import http.router
 import http.server
 
-fn lit(s: str) -> List[u8] { sys.lit(s) }
+fn lit(s: str) -> List[u8] { s.bytes() }
 
 fn upload(q: http.Request) -> http.Response uses io {
     let mut lim = multipart.limits()

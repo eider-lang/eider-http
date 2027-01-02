@@ -44,7 +44,6 @@
 //! (http/secure) makes the Conn, and the frames then travel through its `Transport`, so the client code is the
 //! same over TLS. The server side needs nothing: a handler's `Duplex` is already the connection's transport.
 
-import core.sys
 import std.bytes
 import std.encoding
 import std.fd
@@ -142,7 +141,7 @@ fn sha1(msg: List[u8]) -> List[u8] {
 /// The `Sec-WebSocket-Accept` for a `Sec-WebSocket-Key` (RFC 6455 4.2.2).
 fn accept_key(key: List[u8]) -> List[u8] {
     let mut m = key.copy()
-    bytes.append(inout m, sys.lit("258EAFA5-E914-47DA-95CA-C5AB0DC85B11"))
+    bytes.append(inout m, "258EAFA5-E914-47DA-95CA-C5AB0DC85B11".bytes())
     encoding.base64(sha1(m)).bytes()
 }
 
@@ -321,13 +320,13 @@ fn options() -> Options { Options(List.new(), List.new(), 1048576, 4194304, time
 impl Options {
     fn allow_origin(self, o: str) -> Options {
         let mut c = self.copy()
-        c.origins.push(sys.lit(o))
+        c.origins.push(o.bytes())
         c
     }
 
     fn protocol(self, p: str) -> Options {
         let mut c = self.copy()
-        c.protocols.push(sys.lit(p))
+        c.protocols.push(p.bytes())
         c
     }
 
@@ -403,7 +402,7 @@ private fn make_conn(d: http.Duplex, opts: Options, server: bool, protocol: List
 private fn mask_key() -> List[u8] uses io {
     match random.bytes(4) {
         Ok(b) => b
-        Err(e) => sys.lit("\x01\x02\x03\x04")
+        Err(e) => "\x01\x02\x03\x04".bytes()
     }
 }
 
@@ -451,7 +450,7 @@ impl Conn {
     /// connection is over once the peer's close arrives (`recv` returns `Closed`) or `run` returns.
     fn close(self, code: i32, reason: str) -> Result[(), ioerror.Error] {
         if !valid_close_code(code) { return Err(ioerror.new(ioerror.InvalidInput, "not a close code an endpoint may send")) }
-        self.frame(true, CLOSE, close_payload(code, sys.lit(reason)))
+        self.frame(true, CLOSE, close_payload(code, reason.bytes()))
     }
 
     /// The next message: text or binary (fragments joined), or `Closed` when the peer closed
@@ -500,7 +499,7 @@ private fn next_frame(c: Conn, inout st: RState) -> Result[Frame, ioerror.Error]
                 if e.kind == ioerror.TimedOut || e.kind == ioerror.Interrupted {
                     if !st.sent_close {
                         st.sent_close = true
-                        let z = c.frame(true, CLOSE, close_payload(1001, sys.lit("going away")))
+                        let z = c.frame(true, CLOSE, close_payload(1001, "going away".bytes()))
                     }
                     st.closed = true
                 }
@@ -577,7 +576,7 @@ private fn recv_in(c: Conn, inout st: RState) -> Result[Message, ioerror.Error] 
 
 private fn bad(status: i32, why: str) -> http.Response {
     let mut r = http.error_response(status)
-    r.set_header("X-WebSocket-Error", sys.lit(why))
+    r.set_header("X-WebSocket-Error", why.bytes())
     r
 }
 
@@ -589,20 +588,20 @@ fn accept(req: http.Request, opts: Options, run: fn(Conn)) -> http.Response {
     let mut over_h2 = false
     match req.get_ctx("h2_protocol") {
         Some(pr) => {
-            if !bytes.eq(req.method, sys.lit("CONNECT")) || !bytes.eq(pr, sys.lit("websocket")) { return bad(501, "only :protocol websocket is served") }
+            if !bytes.eq(req.method, "CONNECT".bytes()) || !bytes.eq(pr, "websocket".bytes()) { return bad(501, "only :protocol websocket is served") }
             over_h2 = true
         }
         None => {}
     }
     if !over_h2 {
-        if !bytes.eq(req.method, sys.lit("GET")) {
+        if !bytes.eq(req.method, "GET".bytes()) {
             let mut r = bad(405, "a WebSocket handshake is a GET")
-            r.set_header("Allow", sys.lit("GET"))
+            r.set_header("Allow", "GET".bytes())
             return r
         }
         if req.version != 11 { return bad(400, "a WebSocket handshake needs HTTP/1.1") }
-        if !http.has_token(req.headers, sys.lit("upgrade"), sys.lit("websocket")) { return bad(400, "no Upgrade: websocket") }
-        if !http.has_token(req.headers, sys.lit("connection"), sys.lit("upgrade")) { return bad(400, "no Connection: Upgrade") }
+        if !http.has_token(req.headers, "upgrade".bytes(), "websocket".bytes()) { return bad(400, "no Upgrade: websocket") }
+        if !http.has_token(req.headers, "connection".bytes(), "upgrade".bytes()) { return bad(400, "no Connection: Upgrade") }
     }
     let key = req.header("sec-websocket-key").unwrap_or(List.new())
     if !over_h2 {
@@ -614,9 +613,9 @@ fn accept(req: http.Request, opts: Options, run: fn(Conn)) -> http.Response {
             Err(e) => { return bad(400, "Sec-WebSocket-Key is not base64") }
         }
     }
-    if !bytes.eq(req.header("sec-websocket-version").unwrap_or(List.new()), sys.lit("13")) {
+    if !bytes.eq(req.header("sec-websocket-version").unwrap_or(List.new()), "13".bytes()) {
         let mut r = bad(426, "only WebSocket version 13")
-        r.set_header("Sec-WebSocket-Version", sys.lit("13"))
+        r.set_header("Sec-WebSocket-Version", "13".bytes())
         return r
     }
     if opts.origins.len() > 0 {
@@ -641,8 +640,8 @@ fn accept(req: http.Request, opts: Options, run: fn(Conn)) -> http.Response {
     if opts.deflate { pmd = wsext.negotiate_server(wsext.extension_items(req.headers), !opts.deflate_takeover) }
     let mut resp = http.response(if over_h2 { 200 } else { 101 })
     if !over_h2 {
-        resp.set_header("Upgrade", sys.lit("websocket"))
-        resp.set_header("Connection", sys.lit("Upgrade"))
+        resp.set_header("Upgrade", "websocket".bytes())
+        resp.set_header("Connection", "Upgrade".bytes())
         resp.set_header("Sec-WebSocket-Accept", accept_key(key))
     }
     if chosen.len() > 0 { resp.set_header("Sec-WebSocket-Protocol", chosen) }
@@ -698,7 +697,7 @@ fn dial(addr: net.Addr, target: str, protocols: List[List[u8]], dl: time.Deadlin
 /// `dial` with `DialOptions` (permessage-deflate).
 fn dial_with(addr: net.Addr, target: str, protocols: List[List[u8]], o: DialOptions, dl: time.Deadline) -> Result[Client, ioerror.Error] uses net, io, clock {
     let c = client.connect(addr, dl)?
-    dial_conn_with(c, sys.lit(target), protocols, o, dl)
+    dial_conn_with(c, target.bytes(), protocols, o, dl)
 }
 
 /// `dial` over `c`, a connection from `client.connect...` (plain or https, no request made yet).
@@ -734,11 +733,11 @@ fn dial_conn_with(conn: client.Conn, target: List[u8], protocols: List[List[u8]]
     let raw = random.bytes(16)?
     let key = encoding.base64(raw).bytes()
     let mut req = http.request("GET", target)
-    req.set_header("Upgrade", sys.lit("websocket"))
-    req.set_header("Connection", sys.lit("Upgrade"))
+    req.set_header("Upgrade", "websocket".bytes())
+    req.set_header("Connection", "Upgrade".bytes())
     req.set_header("Sec-WebSocket-Key", key)
-    req.set_header("Sec-WebSocket-Version", sys.lit("13"))
-    if protocols.len() > 0 { req.set_header("Sec-WebSocket-Protocol", bytes.join(protocols, sys.lit(", "))) }
+    req.set_header("Sec-WebSocket-Version", "13".bytes())
+    if protocols.len() > 0 { req.set_header("Sec-WebSocket-Protocol", bytes.join(protocols, ", ".bytes())) }
     if o.deflate { req.set_header("Sec-WebSocket-Extensions", wsext.client_offer(o.no_takeover)) }
     let resp = c.request(req, dl)?
     if resp.status != 101 {
@@ -761,14 +760,14 @@ fn dial_conn_with(conn: client.Conn, target: List[u8], protocols: List[List[u8]]
 fn dial_h2(hc: h2x.Client, target: str, protocols: List[List[u8]], o: DialOptions, dl: time.Deadline) -> Result[Client, ioerror.Error] uses io, clock {
     if !hc.conn.wait_connect_protocol(dl) { return Err(ioerror.new(ioerror.InvalidInput, "the server does not allow extended CONNECT (RFC 8441)")) }
     let mut hs: List[http.Header] = List.new()
-    hs.push(http.Header(sys.lit(":method"), sys.lit("CONNECT")))
-    hs.push(http.Header(sys.lit(":protocol"), sys.lit("websocket")))
-    hs.push(http.Header(sys.lit(":scheme"), hc.scheme.copy()))
-    hs.push(http.Header(sys.lit(":path"), sys.lit(target)))
-    hs.push(http.Header(sys.lit(":authority"), if hc.authority.len() > 0 { hc.authority.copy() } else { sys.lit("localhost") }))
-    hs.push(http.Header(sys.lit("sec-websocket-version"), sys.lit("13")))
-    if protocols.len() > 0 { hs.push(http.Header(sys.lit("sec-websocket-protocol"), bytes.join(protocols, sys.lit(", ")))) }
-    if o.deflate { hs.push(http.Header(sys.lit("sec-websocket-extensions"), wsext.client_offer(o.no_takeover))) }
+    hs.push(http.Header(":method".bytes(), "CONNECT".bytes()))
+    hs.push(http.Header(":protocol".bytes(), "websocket".bytes()))
+    hs.push(http.Header(":scheme".bytes(), hc.scheme.copy()))
+    hs.push(http.Header(":path".bytes(), target.bytes()))
+    hs.push(http.Header(":authority".bytes(), if hc.authority.len() > 0 { hc.authority.copy() } else { "localhost".bytes() }))
+    hs.push(http.Header("sec-websocket-version".bytes(), "13".bytes()))
+    if protocols.len() > 0 { hs.push(http.Header("sec-websocket-protocol".bytes(), bytes.join(protocols, ", ".bytes()))) }
+    if o.deflate { hs.push(http.Header("sec-websocket-extensions".bytes(), wsext.client_offer(o.no_takeover))) }
     let st = match hc.open(hs, false, dl) {
         Ok(x) => x
         Err(e) => { return Err(e.to_io()) }
@@ -872,7 +871,7 @@ impl Client {
     fn ping(self, data: List[u8], dl: time.Deadline) -> Result[(), ioerror.Error] uses net, io, clock { self.send_frame(true, PING, data, dl) }
 
     fn close(self, code: i32, reason: str, dl: time.Deadline) -> Result[(), ioerror.Error] uses net, io, clock {
-        self.send_frame(true, CLOSE, close_payload(code, sys.lit(reason)), dl)
+        self.send_frame(true, CLOSE, close_payload(code, reason.bytes()), dl)
     }
 
     // some bytes from the server: None at the deadline, Some(empty) at the end

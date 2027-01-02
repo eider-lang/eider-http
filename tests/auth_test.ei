@@ -2,7 +2,6 @@
 // constant-time tables, and the middleware: 401/403/400 challenges, optional mode, principals
 // (and a spoofed one scrubbed), scopes, and JWTs plugged in.
 
-import core.sys
 import std.bytes
 import std.encoding
 import std.io
@@ -11,7 +10,7 @@ import http
 import http.auth
 import http.jwt
 
-fn lit(s: str) -> List[u8] { sys.lit(s) }
+fn lit(s: str) -> List[u8] { s.bytes() }
 
 fn get(target: str) -> http.Request { http.request("GET", lit(target)) }
 

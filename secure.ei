@@ -27,7 +27,6 @@
 //! those roots; `client_insecure_skip_verify_for_tests()` verifies nothing and is for tests only. `wss`:
 //! `dial_ws`. Redirects are not followed (http/client does not follow any).
 
-import core.sys
 import std.bytes
 import std.chan
 import std.fs
@@ -272,23 +271,23 @@ fn connect_host(name: str, port: i32, tls: ClientTls, dl: time.Deadline) -> Resu
 
 /// `connect_host`, with limits on the responses it will read.
 fn connect_host_with(name: str, port: i32, tls: ClientTls, lim: http.Limits, dl: time.Deadline) -> Result[client.Conn, ioerror.Error] uses net, io, clock {
-    let n = sys.lit(name)
+    let n = name.bytes()
     client.connect_bytes(n, port, lim, Some(tls.connector(n)), dl)
 }
 
 /// A URL split for the client.
 type Url = { secure: bool, ws: bool, host: List[u8], port: i32, target: List[u8] }
 
-/// Splits (`url` is bytes: `"https://...".bytes()` or `sys.lit(...)`) `http://`, `https://`, `ws://` or `wss://` URLs: host (a name, IPv4 or `[IPv6]`), optional port (80/443
+/// Splits (`url` is bytes: `"https://...".bytes()`) `http://`, `https://`, `ws://` or `wss://` URLs: host (a name, IPv4 or `[IPv6]`), optional port (80/443
 /// by scheme), and the rest as the request target (`/` when empty). No user info, no fragment.
 fn parse_url(b: List[u8]) -> Result[Url, String] {
     let mut rest: List[u8] = List.new()
     let mut secure = false
     let mut isws = false
-    if bytes.starts_with(b, sys.lit("https://")) { secure = true; rest = bytes.slice(b, 8, b.len()) }
-    else if bytes.starts_with(b, sys.lit("http://")) { rest = bytes.slice(b, 7, b.len()) }
-    else if bytes.starts_with(b, sys.lit("wss://")) { secure = true; isws = true; rest = bytes.slice(b, 6, b.len()) }
-    else if bytes.starts_with(b, sys.lit("ws://")) { isws = true; rest = bytes.slice(b, 5, b.len()) }
+    if bytes.starts_with(b, "https://".bytes()) { secure = true; rest = bytes.slice(b, 8, b.len()) }
+    else if bytes.starts_with(b, "http://".bytes()) { rest = bytes.slice(b, 7, b.len()) }
+    else if bytes.starts_with(b, "wss://".bytes()) { secure = true; isws = true; rest = bytes.slice(b, 6, b.len()) }
+    else if bytes.starts_with(b, "ws://".bytes()) { isws = true; rest = bytes.slice(b, 5, b.len()) }
     else { return Err(String.from("secure: the URL must start with http://, https://, ws:// or wss://")) }
     let mut end = rest.len()
     for i in 0..rest.len() {

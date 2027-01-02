@@ -4,7 +4,6 @@
 // dot files, symlinks out of the root (file, directory, sibling with a common prefix), double
 // encoding, overlong UTF-8, control bytes. A secret outside the root must never be served.
 
-import core.sys
 import std.bytes
 import std.fs
 import std.io
@@ -13,7 +12,7 @@ import http.router
 import http.static
 import http.testing
 
-fn lit(s: str) -> List[u8] { sys.lit(s) }
+fn lit(s: str) -> List[u8] { s.bytes() }
 
 const BASE: str = "target/static-fixture"
 

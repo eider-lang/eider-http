@@ -41,7 +41,6 @@
 //! `form`: the body is read from the stream up to the limit, so a body over it is 413 without
 //! being buffered whole.
 
-import core.sys
 import std.bytes
 import std.serialization
 import std.ioerror
@@ -85,25 +84,25 @@ impl Rejection {
         match self {
             Malformed(d) => problem.with_detail(400, d)
             UnsupportedMedia(got, want) => {
-                let mut d = if got.len() == 0 { sys.lit("the request has no Content-Type; this route reads ") } else { sys.lit("the Content-Type is not supported; this route reads ") }
+                let mut d = if got.len() == 0 { "the request has no Content-Type; this route reads ".bytes() } else { "the Content-Type is not supported; this route reads ".bytes() }
                 bytes.append(inout d, want)
                 problem.with_detail(415, d)
             }
             TooLarge(limit) => {
-                let mut d = sys.lit("the body is over the limit of ")
+                let mut d = "the body is over the limit of ".bytes()
                 bytes.append(inout d, bytes.from_u64(limit as u64))
-                bytes.append(inout d, sys.lit(" bytes"))
+                bytes.append(inout d, " bytes".bytes())
                 problem.with_detail(413, d)
             }
             Failed(st, d) => problem.with_detail(st, d)
             Invalid(source, errs) => {
                 let mut p = problem.new(422, "the request is not valid")
-                let body = bytes.eq(source, sys.lit("body")) || bytes.eq(source, sys.lit("form"))
+                let body = bytes.eq(source, "body".bytes()) || bytes.eq(source, "form".bytes())
                 for e in errs {
                     for x in serialization.errors(e) {
                         let at = place(x)
                         if body {
-                            p.errors.push(problem.FieldError(sys.lit("body"), pointer(at), x.msg))
+                            p.errors.push(problem.FieldError("body".bytes(), pointer(at), x.msg))
                         } else {
                             p.errors.push(problem.FieldError(source, at, x.msg))
                         }
@@ -122,7 +121,7 @@ impl Rejection {
 /// decoder reports the record's).
 private fn place(x: serialization.Error) -> List[u8] {
     for pre in List["missing field `", "unknown field `"] {
-        let p = sys.lit(pre)
+        let p = pre.bytes()
         if x.msg.len() > p.len() + 1 && bytes.eq(bytes.slice(x.msg, 0, p.len()), p) {
             return serialization.path_field(x.path, bytes.slice(x.msg, p.len(), x.msg.len() - 1))
         }
@@ -169,8 +168,8 @@ fn read_body(req: http.Request, max: usize) -> Result[List[u8], Rejection] uses 
                     Err(e) => {
                         let msg = e.message.bytes()
                         if has(msg, "too large") { return Err(TooLarge(max)) }
-                        if e.kind == ioerror.TimedOut { return Err(Failed(408, sys.lit("timed out waiting for the request body"))) }
-                        return Err(Failed(400, bytes.concat(sys.lit("the body could not be read: "), msg)))
+                        if e.kind == ioerror.TimedOut { return Err(Failed(408, "timed out waiting for the request body".bytes())) }
+                        return Err(Failed(400, bytes.concat("the body could not be read: ".bytes(), msg)))
                     }
                 }
             }
@@ -184,8 +183,8 @@ fn read_body(req: http.Request, max: usize) -> Result[List[u8], Rejection] uses 
 }
 
 private fn media_ok_json(ct: List[u8]) -> bool {
-    if bytes.eq(ct, sys.lit("application/json")) { return true }
-    ct.len() > 5 && bytes.eq(bytes.slice(ct, ct.len() - 5, ct.len()), sys.lit("+json"))
+    if bytes.eq(ct, "application/json".bytes()) { return true }
+    ct.len() > 5 && bytes.eq(bytes.slice(ct, ct.len() - 5, ct.len()), "+json".bytes())
 }
 
 // ---- JSON
@@ -198,7 +197,7 @@ fn json[T: serialization.Deserialize](req: http.Request) -> Result[T, Rejection]
 
 /// `json` with a body limit of `max` bytes.
 fn json_with[T: serialization.Deserialize](req: http.Request, max: usize) -> Result[T, Rejection] uses io, clock {
-    if !media_ok_json(req.content_type()) { return Err(UnsupportedMedia(req.content_type(), sys.lit("application/json"))) }
+    if !media_ok_json(req.content_type()) { return Err(UnsupportedMedia(req.content_type(), "application/json".bytes())) }
     let body = read_body(req, max)?
     json_bytes(body)
 }
@@ -206,14 +205,14 @@ fn json_with[T: serialization.Deserialize](req: http.Request, max: usize) -> Res
 /// A JSON text as a `T`, within eider-json's limits for untrusted input: 400 when it is not JSON
 /// (or is empty), 422 when it does not fit `T`.
 fn json_bytes[T: serialization.Deserialize](body: List[u8]) -> Result[T, Rejection] {
-    if body.len() == 0 { return Err(Malformed(sys.lit("the request body is empty; a JSON value is required"))) }
+    if body.len() == 0 { return Err(Malformed("the request body is empty; a JSON value is required".bytes())) }
     let doc = match jsn.parse_with(body, jsn.limits()) {
         Ok(d) => d
-        Err(e) => { return Err(Malformed(bytes.concat(sys.lit("the body is not valid JSON: "), jsn.error_text(e)))) }
+        Err(e) => { return Err(Malformed(bytes.concat("the body is not valid JSON: ".bytes(), jsn.error_text(e)))) }
     }
     match T.deserialize(jsn.deserializer(doc, doc.root)) {
         Ok(x) => Ok(x)
-        Err(e) => Err(Invalid(sys.lit("body"), List[e]))
+        Err(e) => Err(Invalid("body".bytes(), List[e]))
     }
 }
 
@@ -222,7 +221,7 @@ fn json_bytes[T: serialization.Deserialize](body: List[u8]) -> Result[T, Rejecti
 fn respond_json[T: serialization.Serialize](status: i32, x: T) -> http.Response {
     match jsn.to_bytes(x) {
         Ok(b) => http.json_response(status, b)
-        Err(e) => problem.with_detail(500, bytes.concat(sys.lit("the answer cannot be encoded: "), serialization.error_text(e))).response()
+        Err(e) => problem.with_detail(500, bytes.concat("the answer cannot be encoded: ".bytes(), serialization.error_text(e))).response()
     }
 }
 
@@ -234,10 +233,10 @@ fn respond_json[T: serialization.Serialize](status: i32, x: T) -> http.Response 
 private type Text = { names: List[List[u8]], groups: List[List[List[u8]]], forced: List[List[u8]], idx: i64, elem: i64, path: List[u8] }
 
 private fn one(t: Text) -> Result[List[u8], serialization.Error] {
-    if t.idx < 0 { return Err(serialization.error_at(t.path.copy(), sys.lit("expected a value, found a map"))) }
+    if t.idx < 0 { return Err(serialization.error_at(t.path.copy(), "expected a value, found a map".bytes())) }
     let g = t.groups[t.idx as usize].copy()
     if t.elem >= 0 { return Ok(g[t.elem as usize].copy()) }
-    if g.len() != 1 { return Err(serialization.error_at(t.path.copy(), sys.lit("expected one value, found a key given more than once"))) }
+    if g.len() != 1 { return Err(serialization.error_at(t.path.copy(), "expected one value, found a key given more than once".bytes())) }
     Ok(g[0].copy())
 }
 
@@ -245,7 +244,7 @@ private fn parsed(t: Text, what: str) -> Result[String, serialization.Error] {
     let b = one(t)?
     match String.from_bytes(b) {
         Ok(s) => Ok(s)
-        Err(_) => Err(serialization.error_at(t.path.copy(), sys.lit("the text has a NUL character")))
+        Err(_) => Err(serialization.error_at(t.path.copy(), "the text has a NUL character".bytes()))
     }
 }
 
@@ -273,35 +272,35 @@ impl serialization.Deserializer for Text {
     }
     fn read_bool(self) -> Result[bool, serialization.Error] {
         let t = one(self)?
-        if bytes.eq(t, sys.lit("true")) { return Ok(true) }
-        if bytes.eq(t, sys.lit("false")) { return Ok(false) }
-        Err(serialization.error_at(self.path.copy(), sys.lit("expected a boolean (true or false)")))
+        if bytes.eq(t, "true".bytes()) { return Ok(true) }
+        if bytes.eq(t, "false".bytes()) { return Ok(false) }
+        Err(serialization.error_at(self.path.copy(), "expected a boolean (true or false)".bytes()))
     }
     fn read_i64(self) -> Result[i64, serialization.Error] {
         let t = one(self)?
-        if !numeral(t, false) { return Err(serialization.error_at(self.path.copy(), sys.lit("expected an integer"))) }
+        if !numeral(t, false) { return Err(serialization.error_at(self.path.copy(), "expected an integer".bytes())) }
         match strings.parse_i64(parsed(self, "an integer")?) {
             Ok(v) => Ok(v)
-            Err(_) => Err(serialization.error_at(self.path.copy(), sys.lit("the number is out of range")))
+            Err(_) => Err(serialization.error_at(self.path.copy(), "the number is out of range".bytes()))
         }
     }
     fn read_u64(self) -> Result[u64, serialization.Error] {
         let t = one(self)?
         if !numeral(t, false) || t[0] == 45 {
-            if t.len() > 0 && t[0] == 45 && numeral(t, false) { return Err(serialization.error_at(self.path.copy(), sys.lit("the number is out of range"))) }
-            return Err(serialization.error_at(self.path.copy(), sys.lit("expected an integer")))
+            if t.len() > 0 && t[0] == 45 && numeral(t, false) { return Err(serialization.error_at(self.path.copy(), "the number is out of range".bytes())) }
+            return Err(serialization.error_at(self.path.copy(), "expected an integer".bytes()))
         }
         match strings.parse_u64(parsed(self, "an integer")?) {
             Ok(v) => Ok(v)
-            Err(_) => Err(serialization.error_at(self.path.copy(), sys.lit("the number is out of range")))
+            Err(_) => Err(serialization.error_at(self.path.copy(), "the number is out of range".bytes()))
         }
     }
     fn read_f64(self) -> Result[f64, serialization.Error] {
         let t = one(self)?
-        if !numeral(t, true) { return Err(serialization.error_at(self.path.copy(), sys.lit("expected a number"))) }
+        if !numeral(t, true) { return Err(serialization.error_at(self.path.copy(), "expected a number".bytes())) }
         match strings.parse_f64(parsed(self, "a number")?) {
             Ok(v) => Ok(v)
-            Err(_) => Err(serialization.error_at(self.path.copy(), sys.lit("expected a number")))
+            Err(_) => Err(serialization.error_at(self.path.copy(), "expected a number".bytes()))
         }
     }
     fn read_string(self) -> Result[List[u8], serialization.Error] { one(self) }
@@ -309,7 +308,7 @@ impl serialization.Deserializer for Text {
     fn read_time(self) -> Result[time.DateTime, serialization.Error] {
         match time.parse_rfc3339(one(self)?) {
             Ok(v) => Ok(v)
-            Err(_) => Err(serialization.error_at(self.path.copy(), sys.lit("expected an RFC 3339 time")))
+            Err(_) => Err(serialization.error_at(self.path.copy(), "expected an RFC 3339 time".bytes()))
         }
     }
     fn len(self) -> usize {
@@ -319,7 +318,7 @@ impl serialization.Deserializer for Text {
     }
     fn at(self, i: usize) -> Result[Text, serialization.Error] {
         if self.idx < 0 || self.elem >= 0 || i >= self.groups[self.idx as usize].len() {
-            return Err(serialization.error_at(self.path.copy(), sys.lit("no such element")))
+            return Err(serialization.error_at(self.path.copy(), "no such element".bytes()))
         }
         Ok(Text(self.names.copy(), self.groups.copy(), self.forced.copy(), self.idx, i as i64, serialization.path_index(self.path, i)))
     }
@@ -341,10 +340,10 @@ impl serialization.Deserializer for Text {
     }
 }
 
-private fn has(s: List[u8], p: str) -> bool { bytes.find(s, sys.lit(p), 0).is_some() }
+private fn has(s: List[u8], p: str) -> bool { bytes.find(s, p.bytes(), 0).is_some() }
 
 private fn starts(s: List[u8], p: str) -> bool {
-    let q = sys.lit(p)
+    let q = p.bytes()
     s.len() >= q.len() && bytes.eq(bytes.slice(s, 0, q.len()), q)
 }
 
@@ -369,7 +368,7 @@ private fn decode_text[T: serialization.Deserialize](names: List[List[u8]], grou
                     continue
                 }
                 if lenient && e.path.len() == 0 && starts(e.msg, "unknown field `") {
-                    let p = sys.lit("unknown field `")
+                    let p = "unknown field `".bytes()
                     let k = bytes.slice(e.msg, p.len(), e.msg.len() - 1)
                     let mut n2: List[List[u8]] = List.new()
                     let mut g2: List[List[List[u8]]] = List.new()
@@ -400,7 +399,7 @@ fn pairs(text: List[u8]) -> Result[(List[List[u8]], List[List[List[u8]]]), Rejec
     for kv in bytes.split(text, 38) {
         if kv.len() == 0 { continue }
         n += 1
-        if n > MAX_KEYS { return Err(Malformed(sys.lit("too many parameters"))) }
+        if n > MAX_KEYS { return Err(Malformed("too many parameters".bytes())) }
         let mut k = kv.copy()
         let mut v: List[u8] = List.new()
         match bytes.find_byte(kv, 61, 0) {
@@ -412,13 +411,13 @@ fn pairs(text: List[u8]) -> Result[(List[List[u8]], List[List[List[u8]]]), Rejec
         }
         let dk = match http.pct_decode(k, true) {
             Some(x) => x
-            None => { return Err(Malformed(sys.lit("a parameter name has a malformed percent escape"))) }
+            None => { return Err(Malformed("a parameter name has a malformed percent escape".bytes())) }
         }
         let dv = match http.pct_decode(v, true) {
             Some(x) => x
-            None => { return Err(Malformed(sys.lit("a parameter value has a malformed percent escape"))) }
+            None => { return Err(Malformed("a parameter value has a malformed percent escape".bytes())) }
         }
-        if !utf8.valid(dk) || !utf8.valid(dv) { return Err(Malformed(sys.lit("a parameter is not valid UTF-8"))) }
+        if !utf8.valid(dk) || !utf8.valid(dv) { return Err(Malformed("a parameter is not valid UTF-8".bytes())) }
         let mut at: i64 = -1
         for i in 0..names.len() {
             if bytes.eq(names[i], dk) { at = i as i64 }
@@ -440,7 +439,7 @@ private fn from_text[T: serialization.Deserialize](text: List[u8], source: str, 
     let got: Result[T, serialization.Error] = decode_text(names, groups, lenient)
     match got {
         Ok(x) => Ok(x)
-        Err(e) => Err(Invalid(sys.lit(source), List[e]))
+        Err(e) => Err(Invalid(source.bytes(), List[e]))
     }
 }
 
@@ -458,8 +457,8 @@ fn form[T: serialization.Deserialize](req: http.Request) -> Result[T, Rejection]
 
 /// `form` with a body limit of `max` bytes.
 fn form_with[T: serialization.Deserialize](req: http.Request, max: usize) -> Result[T, Rejection] uses io, clock {
-    if !bytes.eq(req.content_type(), sys.lit("application/x-www-form-urlencoded")) {
-        return Err(UnsupportedMedia(req.content_type(), sys.lit("application/x-www-form-urlencoded")))
+    if !bytes.eq(req.content_type(), "application/x-www-form-urlencoded".bytes()) {
+        return Err(UnsupportedMedia(req.content_type(), "application/x-www-form-urlencoded".bytes()))
     }
     let body = read_body(req, max)?
     from_text(body, "form", false)
@@ -480,6 +479,6 @@ fn path[T: serialization.Deserialize](req: http.Request) -> Result[T, Rejection]
     let got: Result[T, serialization.Error] = decode_text(names, groups, true)
     match got {
         Ok(x) => Ok(x)
-        Err(e) => Err(Invalid(sys.lit("path"), List[e]))
+        Err(e) => Err(Invalid("path".bytes(), List[e]))
     }
 }

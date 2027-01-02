@@ -4,7 +4,6 @@
 // The decoder and the encoder keep their dynamic tables across blocks, as a connection does.
 // The mode is the first line of stdin.
 
-import core.sys
 import std.bytes
 import std.encoding
 import std.io
@@ -31,13 +30,13 @@ fn main() uses io {
     let all = io.read_all().unwrap()
     let ls = bytes.lines(all)
     let mode = ls[0]
-    if bytes.eq(mode, sys.lit("decode")) {
+    if bytes.eq(mode, "decode".bytes()) {
         let mut d = hpack.decoder(4096)
         for i in 1..ls.len() {
             match d.decode(unhex(ls[i]), 100000000) {
                 Ok(r) => {
-                    for f in r.fields { io.outln(bytes.concat(bytes.concat(bytes.hex(f.name), sys.lit(" ")), bytes.hex(f.value))) }
-                    io.outln(sys.lit("--"))
+                    for f in r.fields { io.outln(bytes.concat(bytes.concat(bytes.hex(f.name), " ".bytes()), bytes.hex(f.value))) }
+                    io.outln("--".bytes())
                 }
                 Err(e) => {
                     io.outln(e.bytes())

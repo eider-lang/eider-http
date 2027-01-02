@@ -21,7 +21,6 @@
 //! ids), and `data` may contain any text: each of its lines becomes a `data:` line, so a
 //! newline in it can't start a new field. A comment line (`: text`) is the usual keep-alive.
 
-import core.sys
 import std.bytes
 import std.ioerror
 import http
@@ -49,17 +48,17 @@ fn format_event(event: List[u8], data: List[u8], id: List[u8], retry_ms: i64) ->
     }
     let mut out: List[u8] = List.new()
     if id.len() > 0 {
-        bytes.append(inout out, sys.lit("id: "))
+        bytes.append(inout out, "id: ".bytes())
         bytes.append(inout out, id)
         out.push(10)
     }
     if event.len() > 0 {
-        bytes.append(inout out, sys.lit("event: "))
+        bytes.append(inout out, "event: ".bytes())
         bytes.append(inout out, event)
         out.push(10)
     }
     if retry_ms >= 0 {
-        bytes.append(inout out, sys.lit("retry: "))
+        bytes.append(inout out, "retry: ".bytes())
         bytes.append(inout out, bytes.from_i64(retry_ms))
         out.push(10)
     }
@@ -71,7 +70,7 @@ fn format_event(event: List[u8], data: List[u8], id: List[u8], retry_ms: i64) ->
         let end = i == data.len()
         let c: u8 = if end { 10 } else { data[i] }
         if c == 10 || c == 13 {
-            bytes.append(inout out, sys.lit("data: "))
+            bytes.append(inout out, "data: ".bytes())
             bytes.append(inout out, line)
             out.push(10)
             line = List.new()
@@ -99,18 +98,18 @@ impl Stream {
 
     /// Tells the client how long to wait before reconnecting (milliseconds).
     fn retry(self, ms: i64) -> Result[(), ioerror.Error] {
-        let mut wire = sys.lit("retry: ")
+        let mut wire = "retry: ".bytes()
         bytes.append(inout wire, bytes.from_i64(ms))
-        bytes.append(inout wire, sys.lit("\n\n"))
+        bytes.append(inout wire, "\n\n".bytes())
         self.d.write(wire)
     }
 
     /// A comment line, ignored by clients: a keep-alive that also detects a closed connection.
     fn comment(self, text: List[u8]) -> Result[(), ioerror.Error] {
         if has_break(text) { return Err(invalid("a comment can't contain a line break")) }
-        let mut wire = sys.lit(": ")
+        let mut wire = ": ".bytes()
         bytes.append(inout wire, text)
-        bytes.append(inout wire, sys.lit("\n\n"))
+        bytes.append(inout wire, "\n\n".bytes())
         self.d.write(wire)
     }
 
@@ -121,9 +120,9 @@ impl Stream {
 /// A `200 text/event-stream` response whose events `run` writes.
 fn response(run: fn(Stream)) -> http.Response {
     let mut r = http.response(200)
-    r.set_header("Content-Type", sys.lit("text/event-stream"))
-    r.set_header("Cache-Control", sys.lit("no-cache"))
-    r.set_header("X-Accel-Buffering", sys.lit("no"))
+    r.set_header("Content-Type", "text/event-stream".bytes())
+    r.set_header("Cache-Control", "no-cache".bytes())
+    r.set_header("X-Accel-Buffering", "no".bytes())
     r.stream = Some(http.Stream(|d: http.Duplex| -> () { run(Stream(d)) }, false))
     r
 }

@@ -2,7 +2,6 @@
 // (no sockets): requests are built by hand, so the adversarial headers can hold bytes the
 // parser would never pass on.
 
-import core.sys
 import std.bytes
 import std.io
 import http
@@ -10,7 +9,7 @@ import http.proxy
 import http.testing
 import http.router
 
-fn lit(s: str) -> List[u8] { sys.lit(s) }
+fn lit(s: str) -> List[u8] { s.bytes() }
 
 fn req(peer: str, hs: List[(str, str)]) -> http.Request {
     let mut r = http.request("GET", lit("/"))

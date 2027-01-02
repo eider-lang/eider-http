@@ -9,7 +9,7 @@ import http
 import http.cookie
 import http.cookiejar
 
-fn lit(s: str) -> List[u8] { sys.lit(s) }
+fn lit(s: str) -> List[u8] { s.bytes() }
 
 fn sc(lines: List[str]) -> List[http.Header] {
     let mut hs: List[http.Header] = List.new()

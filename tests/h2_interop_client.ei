@@ -5,7 +5,6 @@
 // windows, a 1 MiB download, a status without a body, `Client.fetch`, and 50 calls at once on one connection.
 // Prints `ok   <case>` or `FAIL <case>` per line; exits 1 when one failed.
 
-import core.sys
 import std.bytes
 import std.env
 import std.io
@@ -17,7 +16,7 @@ import http.h2
 
 fn say(s: String) uses io { io.outln(s.bytes()) }
 
-fn lit(s: str) -> List[u8] { sys.lit(s) }
+fn lit(s: str) -> List[u8] { s.bytes() }
 fn hd(n: str, v: str) -> http.Header { http.Header(lit(n), lit(v)) }
 
 fn head(method: str, path: str, port: i32) -> List[http.Header] {

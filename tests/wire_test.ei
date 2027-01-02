@@ -12,7 +12,7 @@ import http.parse
 
 fn show(b: List[u8]) uses io { io.outln(b) }
 
-fn lit(s: str) -> List[u8] { sys.lit(s) }
+fn lit(s: str) -> List[u8] { s.bytes() }
 
 fn write(r: http.Response, head_only: bool, keep: bool, date: str) uses io {
     match http.write_response(r, head_only, keep, lit(date)) {

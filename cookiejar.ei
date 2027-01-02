@@ -26,7 +26,6 @@
 //! - `SameSite` is a browser's business (it depends on the page that made the request); a client that
 //!   is not a browser sends every cookie that matches, and `HttpOnly` is likewise not about this client.
 
-import core.sys
 import std.bytes
 import std.sync
 import http
@@ -91,12 +90,12 @@ fn path_match(request_path: List[u8], cookie_path: List[u8]) -> bool {
 
 /// 6265 section 5.1.4's default path: the request path up to (not including) its last `/`, or `/`.
 fn default_path(request_path: List[u8]) -> List[u8] {
-    if request_path.len() == 0 || request_path[0] != 47 { return sys.lit("/") }
+    if request_path.len() == 0 || request_path[0] != 47 { return "/".bytes() }
     match bytes.rfind_byte(request_path, 47) {
         Some(i) => {
-            if i == 0 { sys.lit("/") } else { bytes.slice(request_path, 0, i) }
+            if i == 0 { "/".bytes() } else { bytes.slice(request_path, 0, i) }
         }
-        None => sys.lit("/")
+        None => "/".bytes()
     }
 }
 
@@ -211,7 +210,7 @@ impl Jar {
     /// are dropped on the way.
     fn header_for(self, host: List[u8], path: List[u8], secure: bool, now: i64) -> Option[List[u8]] {
         let h = http.lower(host)
-        let p = if path.len() == 0 { sys.lit("/") } else { path }
+        let p = if path.len() == 0 { "/".bytes() } else { path }
         self.st.modify(|inout s: Store| -> Option[List[u8]] {
             let mut live: List[Entry] = List.new()
             for e in s.items { if e.expires > now { live.push(e) } }
@@ -236,7 +235,7 @@ impl Jar {
             }
             let mut out: List[u8] = List.new()
             for e in hits {
-                if out.len() > 0 { bytes.append(inout out, sys.lit("; ")) }
+                if out.len() > 0 { bytes.append(inout out, "; ".bytes()) }
                 bytes.append(inout out, e.name)
                 out.push(61)
                 bytes.append(inout out, e.value)
@@ -260,10 +259,10 @@ impl Jar {
         let mut line = name.copy()
         line.push(61)
         bytes.append(inout line, value)
-        bytes.append(inout line, sys.lit("; Path=/"))
-        if secure { bytes.append(inout line, sys.lit("; Secure")) }
-        hs.push(http.Header(sys.lit("Set-Cookie"), line))
-        let k = self.store(host, sys.lit("/"), secure, hs, now)
+        bytes.append(inout line, "; Path=/".bytes())
+        if secure { bytes.append(inout line, "; Secure".bytes()) }
+        hs.push(http.Header("Set-Cookie".bytes(), line))
+        let k = self.store(host, "/".bytes(), secure, hs, now)
     }
 }
 

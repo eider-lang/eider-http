@@ -14,7 +14,7 @@ import http.cookie
 import http.cookiejar
 import http.pool
 
-fn lit(s: str) -> List[u8] { sys.lit(s) }
+fn lit(s: str) -> List[u8] { s.bytes() }
 
 fn line(c: cookie.Cookie) uses io {
     io.outln(cookie.build(c).unwrap())

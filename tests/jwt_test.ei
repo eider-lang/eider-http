@@ -3,14 +3,13 @@
 // round trips, JWKS, and the negatives: tampering, `none`, algorithm confusion, expiry, wrong
 // issuer or audience, unknown kid, crit, duplicated members, padding, size.
 
-import core.sys
 import std.bytes
 import std.encoding
 import std.io
 import crypto
 import http.jwt
 
-fn lit(s: str) -> List[u8] { sys.lit(s) }
+fn lit(s: str) -> List[u8] { s.bytes() }
 
 fn now() -> i64 { 1800000000 }
 

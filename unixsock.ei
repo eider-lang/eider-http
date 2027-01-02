@@ -1,12 +1,12 @@
 //! http/unixsock: HTTP over Unix-domain sockets, serving and dialling: the Docker Engine API's way of
 //! living on `/var/run/docker.sock`, a sidecar behind a proxy on the same host, a socket a service manager hands over.
 //!
-//!     let srv = unixsock.listen(sys.lit("/run/app/api.sock"), server.config(), unixsock.options().with_mode(0o660)).unwrap()
+//!     let srv = unixsock.listen("/run/app/api.sock".bytes(), server.config(), unixsock.options().with_mode(0o660)).unwrap()
 //!     let stats = srv.serve(handler, tok)            // the same server: workers, deadlines, HTTP/2, PROXY protocol
-//!     unixsock.remove(sys.lit("/run/app/api.sock"))           // a listening socket is not removed by closing it
+//!     unixsock.remove("/run/app/api.sock".bytes())           // a listening socket is not removed by closing it
 //!
-//!     let c = unixsock.connect(sys.lit("/run/app/api.sock"), dl).unwrap()      // Host: localhost
-//!     let r = unixsock.get(sys.lit("/var/run/docker.sock"), "/v1.43/containers/json", dl)
+//!     let c = unixsock.connect("/run/app/api.sock".bytes(), dl).unwrap()      // Host: localhost
+//!     let r = unixsock.get("/var/run/docker.sock".bytes(), "/v1.43/containers/json", dl)
 //!
 //! std/net has AF_UNIX (`net.unix(path)`, `net.listener`, `net.connect`, `net.pair`), and `server.listen` and
 //! `client.connect` take any `net.Addr`, so this module is the plumbing around them that a pathname
@@ -143,7 +143,7 @@ fn listen(path: List[u8], cfg: server.Config, o: Options) -> Result[server.Serve
         Some(mode) => {
             let dir = fs.dirname(p)
             let tag = random.bytes(6)?
-            let mut name = sys.lit(".s")
+            let mut name = ".s".bytes()
             bytes.append(inout name, bytes.hex(tag))
             let tmp = fs.join(dir, name)
             fs.mkdir_all(tmp)?
@@ -155,7 +155,7 @@ fn listen(path: List[u8], cfg: server.Config, o: Options) -> Result[server.Serve
                     return Err(e)
                 }
             }
-            let inner = fs.join(tmp, sys.lit("s"))
+            let inner = fs.join(tmp, "s".bytes())
             if inner.len() > 107 {
                 let z = fs.remove_all(tmp)
                 return Err(ioerror.new(ioerror.InvalidInput, "unix socket: the path is too long for a socket with a mode (107 bytes minus the temporary directory)"))
@@ -194,7 +194,7 @@ fn listen_abstract(name: List[u8], cfg: server.Config) -> Result[server.Server, 
 
 /// Connects to the unix socket `path` before `dl`; requests carry `Host: localhost`.
 fn connect(path: List[u8], dl: time.Deadline) -> Result[client.Conn, ioerror.Error] uses net, io, clock {
-    connect_to(net.unix(path), sys.lit("localhost"), dl)
+    connect_to(net.unix(path), "localhost".bytes(), dl)
 }
 
 /// `connect`, with another `Host` header.
@@ -222,7 +222,7 @@ fn fetch(path: List[u8], req: http.Request, dl: time.Deadline) -> Result[http.Re
 
 /// GET `target` from the socket `path` (one-shot).
 fn get(path: List[u8], target: str, dl: time.Deadline) -> Result[http.Response, ioerror.Error] uses net, io, clock {
-    fetch(path, http.request("GET", sys.lit(target)), dl)
+    fetch(path, http.request("GET", target.bytes()), dl)
 }
 
 /// Starts prior-knowledge HTTP/2 (h2c) on a new connection to the unix socket `path`: the `h2.Client`'s `fetch` sends

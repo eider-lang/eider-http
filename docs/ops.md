@@ -75,7 +75,7 @@ For tests, for a client that must speak to a balancer-style server, and for a pr
 
 ```
 let h = proxyproto.header(net.ipv4(198, 51, 100, 7, 4000), net.ipv4(192, 0, 2, 1, 443))
-            .with_alpn(sys.lit("h2")).with_authority(sys.lit("shop.example"))
+            .with_alpn("h2".bytes()).with_authority("shop.example".bytes())
 let wire = proxyproto.encode_v2(h, true).unwrap()                // true: add a CRC32c TLV
 let c = proxyproto.connect(addr, wire, dl).unwrap()               // an http/client Conn, the header sent first
 ```
@@ -91,11 +91,11 @@ reverse proxy built on `client.connect` sends one with `proxyproto.connect`.
 `client.connect` take any `net.Addr`, so a unix socket was already servable; `http/unixsock` adds what a socket *file* needs.
 
 ```
-let srv = unixsock.listen(sys.lit("/run/app/api.sock"), cfg, unixsock.options().with_mode(0o660)).unwrap()
+let srv = unixsock.listen("/run/app/api.sock".bytes(), cfg, unixsock.options().with_mode(0o660)).unwrap()
 let stats = srv.serve(handler, tok)
-unixsock.remove(sys.lit("/run/app/api.sock"))             // closing a listener leaves the file
+unixsock.remove("/run/app/api.sock".bytes())             // closing a listener leaves the file
 
-let r = unixsock.get(sys.lit("/var/run/docker.sock"), "/v1.43/containers/json", dl)    // Host: localhost
+let r = unixsock.get("/var/run/docker.sock".bytes(), "/v1.43/containers/json", dl)    // Host: localhost
 let mut c = unixsock.connect(path, dl).unwrap()            // keep-alive, reconnects: the same Conn as over TCP
 let h2c = unixsock.connect_h2(path, h2.options(), dl)      // prior-knowledge HTTP/2 (the server sets Config.h2)
 ```

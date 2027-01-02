@@ -18,7 +18,6 @@
 //! (the window carries over to the next message by way of a preset dictionary). Control frames are never
 //! compressed (http/ws does not offer them to the codec).
 
-import core.sys
 import std.bytes
 import compression
 import compression.deflate
@@ -65,7 +64,7 @@ private fn unquote(v: List[u8]) -> List[u8] {
 fn parse_offer(item: List[u8]) -> Offer {
     let parts = bytes.split(item, 59)
     let name = http.lower(http.trim_ows(parts[0]))
-    if !bytes.eq(name, sys.lit("permessage-deflate")) { return offer_none() }
+    if !bytes.eq(name, "permessage-deflate".bytes()) { return offer_none() }
     let mut o = Offer(true, true, String.from(""), false, false, 0, false, 0)
     let mut seen_sn = false
     let mut seen_cn = false
@@ -86,19 +85,19 @@ fn parse_offer(item: List[u8]) -> Offer {
             None => {}
         }
         key = http.lower(key)
-        if bytes.eq(key, sys.lit("server_no_context_takeover")) {
+        if bytes.eq(key, "server_no_context_takeover".bytes()) {
             if seen_sn || has_val { o.valid = false }
             seen_sn = true
             o.server_no_takeover = true
-        } else if bytes.eq(key, sys.lit("client_no_context_takeover")) {
+        } else if bytes.eq(key, "client_no_context_takeover".bytes()) {
             if seen_cn || has_val { o.valid = false }
             seen_cn = true
             o.client_no_takeover = true
-        } else if bytes.eq(key, sys.lit("server_max_window_bits")) {
+        } else if bytes.eq(key, "server_max_window_bits".bytes()) {
             if seen_sb || !has_val || bits_value(val) == 0 { o.valid = false }
             seen_sb = true
             o.server_bits = bits_value(val)
-        } else if bytes.eq(key, sys.lit("client_max_window_bits")) {
+        } else if bytes.eq(key, "client_max_window_bits".bytes()) {
             if seen_cb { o.valid = false }
             if has_val && bits_value(val) == 0 { o.valid = false }
             seen_cb = true
@@ -137,13 +136,13 @@ fn negotiate_server(items: List[List[u8]], force_no_takeover: bool) -> Option[Ac
         if o.server_bits != 0 && o.server_bits < 15 { continue }
         let sn = o.server_no_takeover || force_no_takeover
         let cn = o.client_no_takeover || force_no_takeover
-        let mut h = sys.lit("permessage-deflate")
-        if sn { bytes.append(inout h, sys.lit("; server_no_context_takeover")) }
-        if cn { bytes.append(inout h, sys.lit("; client_no_context_takeover")) }
+        let mut h = "permessage-deflate".bytes()
+        if sn { bytes.append(inout h, "; server_no_context_takeover".bytes()) }
+        if cn { bytes.append(inout h, "; client_no_context_takeover".bytes()) }
         let mut cb: i32 = 0
         if o.client_bits_offered && o.client_bits != 0 {
             cb = o.client_bits
-            bytes.append(inout h, sys.lit("; client_max_window_bits="))
+            bytes.append(inout h, "; client_max_window_bits=".bytes())
             bytes.append(inout h, bytes.from_i64(cb as i64))
         }
         return Some(Accepted(Params(sn, cn, cb), h))
@@ -154,8 +153,8 @@ fn negotiate_server(items: List[List[u8]], force_no_takeover: bool) -> Option[Ac
 /// The offer a client sends: plain permessage-deflate, with `client_no_context_takeover` and
 /// `server_no_context_takeover` when `no_takeover` asks for them.
 fn client_offer(no_takeover: bool) -> List[u8] {
-    let mut h = sys.lit("permessage-deflate")
-    if no_takeover { bytes.append(inout h, sys.lit("; client_no_context_takeover; server_no_context_takeover")) }
+    let mut h = "permessage-deflate".bytes()
+    if no_takeover { bytes.append(inout h, "; client_no_context_takeover; server_no_context_takeover".bytes()) }
     h
 }
 

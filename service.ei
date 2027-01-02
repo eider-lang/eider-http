@@ -43,7 +43,6 @@
 //! shuts down gracefully (http/server: in-flight requests finish, idle connections close).
 //! Each connection is bounded by the server's own deadlines, so the drain ends by then.
 
-import core.sys
 import std.bytes
 import std.ioerror
 import logging
@@ -167,7 +166,7 @@ impl Options {
 }
 
 private fn exempt(q: http.Request) -> bool {
-    bytes.eq(q.path, sys.lit("/healthz")) || bytes.eq(q.path, sys.lit("/readyz")) || bytes.eq(q.path, sys.lit("/metrics"))
+    bytes.eq(q.path, "/healthz".bytes()) || bytes.eq(q.path, "/readyz".bytes()) || bytes.eq(q.path, "/metrics".bytes())
 }
 
 /// The router with the endpoints mounted, wrapped in the layers of the module comment.

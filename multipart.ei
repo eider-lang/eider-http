@@ -61,7 +61,6 @@
 //! `%0D` and `%0A` (never `filename*`, which RFC 7578 4.2 forbids in form-data); a NUL, or a CR or
 //! LF in a header value, is refused.
 
-import core.sys
 import std.bytes
 import std.ioerror
 import std.stream
@@ -292,11 +291,11 @@ private fn ext_value(v: List[u8]) -> Option[List[u8]] {
         Some(r) => r
         None => { return None }
     }
-    if bytes.eq(charset, sys.lit("utf-8")) {
+    if bytes.eq(charset, "utf-8".bytes()) {
         if !utf8.valid(raw) { return None }
         return Some(raw)
     }
-    if bytes.eq(charset, sys.lit("iso-8859-1")) {
+    if bytes.eq(charset, "iso-8859-1".bytes()) {
         let mut out: List[u8] = List.new()
         for c in raw {
             if c < 128 {
@@ -324,7 +323,7 @@ private fn read_part(block: List[u8]) -> Result[Part, Error] {
     if block.len() > 0 {
         let mut from: usize = 0
         while true {
-            let stop = match bytes.find(block, sys.lit("\r\n"), from) {
+            let stop = match bytes.find(block, "\r\n".bytes(), from) {
                 Some(i) => i
                 None => block.len()
             }
@@ -383,8 +382,8 @@ private fn read_part(block: List[u8]) -> Result[Part, Error] {
         Some(c) => c
         None => {
             match filename {
-                Some(f) => sys.lit("application/octet-stream")
-                None => sys.lit("text/plain")
+                Some(f) => "application/octet-stream".bytes()
+                None => "text/plain".bytes()
             }
         }
     }
@@ -526,7 +525,7 @@ impl Parser {
                 if avail >= 2 && self.buf[self.pos] == 13 && self.buf[self.pos + 1] == 10 {
                     self.pos += 2
                 } else {
-                    let end = bytes.find(self.buf, sys.lit("\r\n\r\n"), self.pos)
+                    let end = bytes.find(self.buf, "\r\n\r\n".bytes(), self.pos)
                     match end {
                         Some(j) => {
                             if self.lim.max_header_bytes > 0 && j - self.pos > self.lim.max_header_bytes {
@@ -630,7 +629,7 @@ fn from_request(q: http.Request, lim: Limits) -> Result[Form, Error] {
 
 private fn io_error(e: ioerror.Error) -> Error {
     if e.kind == ioerror.InvalidData {
-        if bytes.find(e.message.bytes(), sys.lit("too large"), 0).is_some() {
+        if bytes.find(e.message.bytes(), "too large".bytes(), 0).is_some() {
             return Error(TotalTooLarge, e.message.copy())
         }
         return Error(Malformed, e.message.copy())
@@ -826,7 +825,7 @@ private fn collect_into[R: stream.Reader](inout f: Form, inout src: R, cfg: Conf
                         Ok(z) => {}
                         Err(e) => { return Err(Error(Io, e.message)) }
                     }
-                    let mut p = fs.join(cfg.spill_dir, sys.lit("mp-"))
+                    let mut p = fs.join(cfg.spill_dir, "mp-".bytes())
                     bytes.append(inout p, hex_name(12)?)
                     match fs.write_mode(p, data, 384) {
                         Ok(z) => {}
@@ -869,10 +868,10 @@ type Builder = { boundary: List[u8], out: List[u8], closed: bool }
 
 /// A builder with a random boundary (`----eider` and 32 hex digits).
 fn builder() -> Builder uses io {
-    let mut b = sys.lit("----eider")
+    let mut b = "----eider".bytes()
     match random.bytes(16) {
         Ok(r) => { bytes.append(inout b, bytes.hex(r)) }
-        Err(e) => { bytes.append(inout b, sys.lit("00000000000000000000000000000000")) }
+        Err(e) => { bytes.append(inout b, "00000000000000000000000000000000".bytes()) }
     }
     Builder(b, List.new(), false)
 }
@@ -890,9 +889,9 @@ private fn quoted(v: List[u8]) -> Result[List[u8], Error] {
     for c in v {
         if c == 0 { return Err(err(Unsafe, "a NUL in a name")) }
         if c == 13 {
-            bytes.append(inout out, sys.lit("%0D"))
+            bytes.append(inout out, "%0D".bytes())
         } else if c == 10 {
-            bytes.append(inout out, sys.lit("%0A"))
+            bytes.append(inout out, "%0A".bytes())
         } else if c == 34 || c == 92 {
             out.push(92)
             out.push(c)
@@ -906,7 +905,7 @@ private fn quoted(v: List[u8]) -> Result[List[u8], Error] {
 impl Builder {
     /// The Content-Type of the body: `multipart/form-data; boundary=...`.
     fn content_type(self) -> List[u8] {
-        let mut ct = sys.lit("multipart/form-data; boundary=")
+        let mut ct = "multipart/form-data; boundary=".bytes()
         let mut plain = true
         for c in self.boundary {
             if !(bytes.is_alpha(c) || bytes.is_digit(c) || c == 45 || c == 95 || c == 46) { plain = false }
@@ -926,9 +925,9 @@ impl Builder {
     /// and `data` that contains the delimiter.
     fn part(inout self, headers: List[http.Header], data: List[u8]) -> Result[(), Error] {
         if self.closed { return Err(err(Unsafe, "the multipart body is already finished")) }
-        let mut delim = sys.lit("\r\n--")
+        let mut delim = "\r\n--".bytes()
         bytes.append(inout delim, self.boundary)
-        if bytes.find(bytes.concat(sys.lit("\r\n"), data), delim, 0).is_some() {
+        if bytes.find(bytes.concat("\r\n".bytes(), data), delim, 0).is_some() {
             return Err(err(Unsafe, "the boundary occurs in a part's content"))
         }
         let mut head: List[u8] = List.new()
@@ -937,27 +936,27 @@ impl Builder {
                 return Err(err(Unsafe, "a part header that is not safe to write"))
             }
             bytes.append(inout head, h.name)
-            bytes.append(inout head, sys.lit(": "))
+            bytes.append(inout head, ": ".bytes())
             bytes.append(inout head, h.value)
-            bytes.append(inout head, sys.lit("\r\n"))
+            bytes.append(inout head, "\r\n".bytes())
         }
-        bytes.append(inout self.out, sys.lit("--"))
+        bytes.append(inout self.out, "--".bytes())
         bytes.append(inout self.out, self.boundary)
-        bytes.append(inout self.out, sys.lit("\r\n"))
+        bytes.append(inout self.out, "\r\n".bytes())
         bytes.append(inout self.out, head)
-        bytes.append(inout self.out, sys.lit("\r\n"))
+        bytes.append(inout self.out, "\r\n".bytes())
         bytes.append(inout self.out, data)
-        bytes.append(inout self.out, sys.lit("\r\n"))
+        bytes.append(inout self.out, "\r\n".bytes())
         Ok(())
     }
 
     /// A text field.
     fn field(inout self, name: List[u8], value: List[u8]) -> Result[(), Error] {
-        let mut cd = sys.lit("form-data; name=\"")
+        let mut cd = "form-data; name=\"".bytes()
         bytes.append(inout cd, quoted(name)?)
         cd.push(34)
         let mut hs: List[http.Header] = List.new()
-        hs.push(http.Header(sys.lit("Content-Disposition"), cd))
+        hs.push(http.Header("Content-Disposition".bytes(), cd))
         self.part(hs, value)
     }
 
@@ -966,24 +965,24 @@ impl Builder {
     /// not written, RFC 7578 4.2 forbids it), `content_type` empty for `application/octet-stream`.
     /// Err for a NUL.
     fn file(inout self, name: List[u8], filename: List[u8], content_type: List[u8], data: List[u8]) -> Result[(), Error] {
-        let mut cd = sys.lit("form-data; name=\"")
+        let mut cd = "form-data; name=\"".bytes()
         bytes.append(inout cd, quoted(name)?)
-        bytes.append(inout cd, sys.lit("\"; filename=\""))
+        bytes.append(inout cd, "\"; filename=\"".bytes())
         bytes.append(inout cd, quoted(filename)?)
         cd.push(34)
         let mut hs: List[http.Header] = List.new()
-        hs.push(http.Header(sys.lit("Content-Disposition"), cd))
-        let ct = if content_type.len() == 0 { sys.lit("application/octet-stream") } else { content_type }
-        hs.push(http.Header(sys.lit("Content-Type"), ct))
+        hs.push(http.Header("Content-Disposition".bytes(), cd))
+        let ct = if content_type.len() == 0 { "application/octet-stream".bytes() } else { content_type }
+        hs.push(http.Header("Content-Type".bytes(), ct))
         self.part(hs, data)
     }
 
     /// Ends the body (the closing delimiter, once) and returns it.
     fn finish(inout self) -> List[u8] {
         if !self.closed {
-            bytes.append(inout self.out, sys.lit("--"))
+            bytes.append(inout self.out, "--".bytes())
             bytes.append(inout self.out, self.boundary)
-            bytes.append(inout self.out, sys.lit("--\r\n"))
+            bytes.append(inout self.out, "--\r\n".bytes())
             self.closed = true
         }
         self.out.copy()

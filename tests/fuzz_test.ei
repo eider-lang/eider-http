@@ -10,7 +10,6 @@
 //    exactly the declared length; one Host on HTTP/1.1; no control characters in values;
 //    token names; the body limit).
 
-import core.sys
 import std.bytes
 import std.io
 import http.tests.rng as fuzz
@@ -19,10 +18,10 @@ import http.parse
 
 fn pick_str(inout r: fuzz.Rng, xs: List[List[u8]]) -> List[u8] { fuzz.pick(inout r, xs) }
 
-fn words(s: str) -> List[List[u8]] { bytes.split(sys.lit(s), 126) }
+fn words(s: str) -> List[List[u8]] { bytes.split(s.bytes(), 126) }
 
 fn rand_token(inout r: fuzz.Rng) -> List[u8] {
-    let alphabet = sys.lit("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!#$%&'*+-.^_`|~")
+    let alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!#$%&'*+-.^_`|~".bytes()
     let mut out: List[u8] = List.new()
     let n = 1 + fuzz.below(inout r, 12)
     for i in 0..n { out.push(alphabet[fuzz.below(inout r, alphabet.len())]) }
@@ -49,8 +48,8 @@ fn rand_value(inout r: fuzz.Rng) -> List[u8] {
 }
 
 fn rand_path(inout r: fuzz.Rng) -> List[u8] {
-    let chars = sys.lit("abcxyz0129-._~%!$&'()*+,;=:@/")
-    let mut out = sys.lit("/")
+    let chars = "abcxyz0129-._~%!$&'()*+,;=:@/".bytes()
+    let mut out = "/".bytes()
     let n = fuzz.below(inout r, 20)
     for i in 0..n { out.push(chars[fuzz.below(inout r, chars.len())]) }
     if fuzz.below(inout r, 3) == 0 {
@@ -68,14 +67,14 @@ fn rand_body(inout r: fuzz.Rng) -> List[u8] {
 }
 
 fn is_framing(name: List[u8]) -> bool {
-    http.eq_ci(name, sys.lit("content-length")) || http.eq_ci(name, sys.lit("transfer-encoding")) || http.eq_ci(name, sys.lit("connection")) || http.eq_ci(name, sys.lit("host"))
+    http.eq_ci(name, "content-length".bytes()) || http.eq_ci(name, "transfer-encoding".bytes()) || http.eq_ci(name, "connection".bytes()) || http.eq_ci(name, "host".bytes())
 }
 
 fn rand_headers(inout r: fuzz.Rng) -> List[http.Header] {
     let mut hs: List[http.Header] = List.new()
     for i in 0..fuzz.below(inout r, 6) {
         let name = rand_token(inout r)
-        if !is_framing(name) && !http.eq_ci(name, sys.lit("expect")) { hs.push(http.Header(name, rand_value(inout r))) }
+        if !is_framing(name) && !http.eq_ci(name, "expect".bytes()) { hs.push(http.Header(name, rand_value(inout r))) }
     }
     hs
 }
@@ -100,15 +99,15 @@ fn rand_request(inout r: fuzz.Rng) -> Case {
     req.body = body
     let mut w: List[u8] = List.new()
     if fuzz.below(inout r, 2) == 0 || body.len() == 0 {
-        w = http.write_request(req, sys.lit("example.test"), keep).unwrap()
+        w = http.write_request(req, "example.test".bytes(), keep).unwrap()
     } else {
         // chunked, by hand: the head of write_request without its Content-Length
         req.body = List.new()
-        req.method = sys.lit("GET")
-        let head = http.write_request(req, sys.lit("example.test"), keep).unwrap()
+        req.method = "GET".bytes()
+        let head = http.write_request(req, "example.test".bytes(), keep).unwrap()
         w = bytes.slice(head, 3, head.len() - 2)
         w = bytes.concat(method, w)
-        bytes.append(inout w, sys.lit("Transfer-Encoding: chunked"))
+        bytes.append(inout w, "Transfer-Encoding: chunked".bytes())
         crlf(inout w)
         crlf(inout w)
         bytes.append(inout w, http.chunked(body, 1 + fuzz.below(inout r, 40)))
@@ -245,18 +244,18 @@ fn matches(c: Case, m: parse.Msg) -> bool {
 /// What every accepted message must satisfy (the smuggling invariants).
 fn invariant(m: parse.Msg, response: bool, lim: http.Limits) -> bool {
     let hs = m.headers
-    let cl = http.count(hs, sys.lit("content-length"))
-    let te = http.count(hs, sys.lit("transfer-encoding"))
+    let cl = http.count(hs, "content-length".bytes())
+    let te = http.count(hs, "transfer-encoding".bytes())
     if cl > 1 || te > 1 || (cl == 1 && te == 1) { return false }
     if cl == 1 && !(response && http.bodyless(m.status)) {
-        match bytes.parse_u64(http.find(hs, sys.lit("content-length")).unwrap()) {
+        match bytes.parse_u64(http.find(hs, "content-length".bytes()).unwrap()) {
             Some(n) => {
                 if n != (m.body.len() as u64) { return false }
             }
             None => { return false }
         }
     }
-    if !response && m.version == 11 && http.count(hs, sys.lit("host")) != 1 { return false }
+    if !response && m.version == 11 && http.count(hs, "host".bytes()) != 1 { return false }
     for h in hs {
         if !http.is_token(h.name) || !http.valid_value(h.value) { return false }
     }
@@ -300,7 +299,7 @@ fn mutate(inout r: fuzz.Rng, src: List[u8]) -> List[u8] {
             s = bytes.slice(s, 0, at)
         } else {
             // a CRLF turned into a bare LF or CR
-            match bytes.find(s, sys.lit("\n"), at) {
+            match bytes.find(s, "\n".bytes(), at) {
                 Some(i) => {
                     if i > 0 && s[i - 1] == 13 {
                         if fuzz.below(inout r, 2) == 0 {

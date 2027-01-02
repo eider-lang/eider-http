@@ -20,7 +20,7 @@ import http.router
 import http.server
 import http.secure
 
-fn lit(s: str) -> List[u8] { sys.lit(s) }
+fn lit(s: str) -> List[u8] { s.bytes() }
 
 fn opt(name: str) -> Option[String] uses io {
     let a = env.args()

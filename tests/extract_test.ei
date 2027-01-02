@@ -1,7 +1,6 @@
 // http/extract: every extractor, every rejection, `@[check]` failures as 422 with the field's
 // place, and the extractors behind a router through http/testing.
 
-import core.sys
 import std.bytes
 import std.io
 import std.serialization
@@ -13,7 +12,7 @@ import http.extract
 import http.router
 import http.testing
 
-fn lit(s: str) -> List[u8] { sys.lit(s) }
+fn lit(s: str) -> List[u8] { s.bytes() }
 
 @[derive(Serialize, Deserialize)]
 type Line = { sku: String, @[check(min = 1, max = 99)] qty: i32 }

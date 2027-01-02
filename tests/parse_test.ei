@@ -3,7 +3,6 @@
 // at a time and in two pieces at every split point gives what the whole input gives), and a
 // corpus of malformed and smuggling inputs with the status each is refused with.
 
-import core.sys
 import std.bytes
 import std.io
 import http
@@ -12,7 +11,7 @@ import http.parse
 /// Test text: `\n` is CRLF, `~` a bare LF, `^` a bare CR.
 fn wire(s: str) -> List[u8] {
     let mut out: List[u8] = List.new()
-    for c in sys.lit(s) {
+    for c in s.bytes() {
         if c == 10 {
             out.push(13)
             out.push(10)
@@ -36,31 +35,31 @@ fn show_msg(m: parse.Msg) -> List[u8] {
     } else {
         bytes.append(inout l, bytes.from_u64(m.status as u64))
     }
-    bytes.append(inout l, sys.lit(" v"))
+    bytes.append(inout l, " v".bytes())
     bytes.append(inout l, bytes.from_u64(m.version as u64))
-    if m.keep_alive { bytes.append(inout l, sys.lit(" keep")) } else { bytes.append(inout l, sys.lit(" close")) }
+    if m.keep_alive { bytes.append(inout l, " keep".bytes()) } else { bytes.append(inout l, " close".bytes()) }
     for h in m.headers {
-        bytes.append(inout l, sys.lit(" ["))
+        bytes.append(inout l, " [".bytes())
         bytes.append(inout l, h.name)
         l.push(61)
         bytes.append(inout l, h.value)
         l.push(93)
     }
-    bytes.append(inout l, sys.lit(" body="))
+    bytes.append(inout l, " body=".bytes())
     bytes.append(inout l, m.body)
     l
 }
 
 fn show_step(s: parse.Step) -> List[u8] {
     match s {
-        parse.More => sys.lit("more")
+        parse.More => "more".bytes()
         parse.Done(m) => {
-            let mut l = sys.lit("done ")
+            let mut l = "done ".bytes()
             bytes.append(inout l, show_msg(m))
             l
         }
         parse.Bad(st, why) => {
-            let mut l = sys.lit("bad ")
+            let mut l = "bad ".bytes()
             bytes.append(inout l, bytes.from_u64(st as u64))
             l.push(32)
             bytes.append(inout l, why)
@@ -113,7 +112,7 @@ fn run(response: bool, input: List[u8], piece: usize, close: bool) -> List[List[
                 let s = p.eof()
                 if !is_more(s) { out.push(show_step(s)) }
             } else if !p.idle() {
-                out.push(sys.lit("more"))
+                out.push("more".bytes())
             }
             stop = true
         }
@@ -155,12 +154,12 @@ fn shown(s: List[u8]) -> List[u8] {
 }
 
 fn req(s: str) uses io {
-    io.outln(bytes.concat(sys.lit("> "), shown(sys.lit(s))))
+    io.outln(bytes.concat("> ".bytes(), shown(s.bytes())))
     check(false, wire(s), false)
 }
 
 fn resp(s: str, close: bool) uses io {
-    io.outln(bytes.concat(sys.lit("< "), shown(sys.lit(s))))
+    io.outln(bytes.concat("< ".bytes(), shown(s.bytes())))
     check(true, wire(s), close)
 }
 
@@ -208,7 +207,7 @@ fn main() uses io {
 
     print("-- malformed and smuggling")
     for s in corpus() {
-        let l = bytes.concat(sys.lit("> "), shown(s))
+        let l = bytes.concat("> ".bytes(), shown(s))
         io.outln(l)
         check(false, wire_bytes(s), false)
     }
@@ -240,7 +239,7 @@ fn main() uses io {
     print(e.wants_continue())
     e.continue_sent()
     print(e.wants_continue())
-    e.feed(sys.lit("ok"))
+    e.feed("ok".bytes())
     io.outln(show_step(e.next()))
 
     print("-- requests become Request values")
@@ -296,63 +295,63 @@ fn wire_bytes(s: List[u8]) -> List[u8] {
 /// Each must be refused.
 fn corpus() -> List[List[u8]] {
     let mut all: List[List[u8]] = List.new()
-    all.push(sys.lit("GET / HTTP/1.1~Host: a~~"))
-    all.push(sys.lit("GET / HTTP/1.1\nHost: a~\n"))
-    all.push(sys.lit("GET / HTTP/1.1^Host: a\n\n"))
-    all.push(sys.lit("GET / HTTP/1.1\nHost: a^\n\n"))
-    all.push(sys.lit("GET / HTTP/1.1\nHost: a\nX: 1\n folded\n\n"))
-    all.push(sys.lit("GET / HTTP/1.1\nHost: a\n\tX: tab-folded\n\n"))
-    all.push(sys.lit("GET / HTTP/1.1\n Host: a\n\n"))
-    all.push(sys.lit("GET / HTTP/1.1\nHost : a\n\n"))
-    all.push(sys.lit("GET / HTTP/1.1\nHo st: a\n\n"))
-    all.push(sys.lit("GET / HTTP/1.1\n: novalue\n\n"))
-    all.push(sys.lit("GET / HTTP/1.1\nHost a\n\n"))
-    all.push(sys.lit("GET / HTTP/1.1\nHost: a\nX: a`b\n\n"))
-    all.push(sys.lit("GET / HTTP/1.1\nHost: a\nX: a@\n\n"))
-    all.push(sys.lit("GET / HTTP/1.1\n\n"))
-    all.push(sys.lit("GET / HTTP/1.1\nHost: a\nHost: b\n\n"))
-    all.push(sys.lit("GET / HTTP/1.0\nHost: a\nHost: b\n\n"))
-    all.push(sys.lit("GET  / HTTP/1.1\nHost: a\n\n"))
-    all.push(sys.lit("GET / HTTP/1.1 \nHost: a\n\n"))
-    all.push(sys.lit("GET /a b HTTP/1.1\nHost: a\n\n"))
-    all.push(sys.lit("GET /#frag HTTP/1.1\nHost: a\n\n"))
-    all.push(sys.lit("GET /$ HTTP/1.1\nHost: a\n\n"))
-    all.push(sys.lit("G(T / HTTP/1.1\nHost: a\n\n"))
-    all.push(sys.lit("GET / HTTP/1.2\nHost: a\n\n"))
-    all.push(sys.lit("GET / HTTP/2.0\nHost: a\n\n"))
-    all.push(sys.lit("GET / http/1.1\nHost: a\n\n"))
-    all.push(sys.lit("GET / HTTP/1.10\nHost: a\n\n"))
-    all.push(sys.lit("GET /\n\n"))
-    all.push(sys.lit("GET\n\n"))
-    all.push(sys.lit("\n\n\n\n\n\nGET / HTTP/1.1\nHost: a\n\n"))
-    all.push(sys.lit("POST / HTTP/1.1\nHost: a\nContent-Length: 3\nContent-Length: 3\n\nabc"))
-    all.push(sys.lit("POST / HTTP/1.1\nHost: a\nContent-Length: 3, 3\n\nabc"))
-    all.push(sys.lit("POST / HTTP/1.1\nHost: a\nContent-Length: +3\n\nabc"))
-    all.push(sys.lit("POST / HTTP/1.1\nHost: a\nContent-Length: -1\n\n"))
-    all.push(sys.lit("POST / HTTP/1.1\nHost: a\nContent-Length: 0x3\n\nabc"))
-    all.push(sys.lit("POST / HTTP/1.1\nHost: a\nContent-Length: 99999999999999999999999\n\n"))
-    all.push(sys.lit("POST / HTTP/1.1\nHost: a\nContent-Length:\n\n"))
-    all.push(sys.lit("POST / HTTP/1.1\nHost: a\nContent-Length: 3\nTransfer-Encoding: chunked\n\n0\n\n"))
-    all.push(sys.lit("POST / HTTP/1.1\nHost: a\nTransfer-Encoding: chunked\nContent-Length: 3\n\n0\n\n"))
-    all.push(sys.lit("POST / HTTP/1.1\nHost: a\nTransfer-Encoding: chunked\nTransfer-Encoding: chunked\n\n0\n\n"))
-    all.push(sys.lit("POST / HTTP/1.1\nHost: a\nTransfer-Encoding: gzip\n\nabc"))
-    all.push(sys.lit("POST / HTTP/1.1\nHost: a\nTransfer-Encoding: chunked, gzip\n\n0\n\n"))
-    all.push(sys.lit("POST / HTTP/1.1\nHost: a\nTransfer-Encoding: br, chunked\n\n0\n\n"))
-    all.push(sys.lit("POST / HTTP/1.1\nHost: a\nTransfer-Encoding: gzip, gzip, chunked\n\n0\n\n"))
-    all.push(sys.lit("POST / HTTP/1.1\nHost: a\nTransfer-Encoding: gzip, deflate\n\n0\n\n"))
-    all.push(sys.lit("POST / HTTP/1.1\nHost: a\nTransfer-Encoding: xchunked\n\n0\n\n"))
-    all.push(sys.lit("POST / HTTP/1.1\nHost: a\nTransfer-Encoding:\n\n0\n\n"))
-    all.push(sys.lit("POST / HTTP/1.0\nTransfer-Encoding: chunked\n\n0\n\n"))
-    all.push(sys.lit("POST / HTTP/1.1\nHost: a\nTransfer-Encoding: chunked\n\nzz\n\n"))
-    all.push(sys.lit("POST / HTTP/1.1\nHost: a\nTransfer-Encoding: chunked\n\n-1\n\n"))
-    all.push(sys.lit("POST / HTTP/1.1\nHost: a\nTransfer-Encoding: chunked\n\n 5\nhello\n0\n\n"))
-    all.push(sys.lit("POST / HTTP/1.1\nHost: a\nTransfer-Encoding: chunked\n\n5 x\nhello\n0\n\n"))
-    all.push(sys.lit("POST / HTTP/1.1\nHost: a\nTransfer-Encoding: chunked\n\n5~hello\n0\n\n"))
-    all.push(sys.lit("POST / HTTP/1.1\nHost: a\nTransfer-Encoding: chunked\n\n5\nhelloX\n0\n\n"))
-    all.push(sys.lit("POST / HTTP/1.1\nHost: a\nTransfer-Encoding: chunked\n\n5\nhello~0\n\n"))
-    all.push(sys.lit("POST / HTTP/1.1\nHost: a\nTransfer-Encoding: chunked\n\n1000000000000000\n"))
-    all.push(sys.lit("POST / HTTP/1.1\nHost: a\nTransfer-Encoding: chunked\n\n5;e=`\nhello\n0\n\n"))
-    all.push(sys.lit("POST / HTTP/1.1\nHost: a\nTransfer-Encoding: chunked\n\n0\nbad trailer\n\n"))
-    all.push(sys.lit("POST / HTTP/1.1\nHost: a\nTransfer-Encoding: chunked\n\n0\n folded: trailer\n\n"))
+    all.push("GET / HTTP/1.1~Host: a~~".bytes())
+    all.push("GET / HTTP/1.1\nHost: a~\n".bytes())
+    all.push("GET / HTTP/1.1^Host: a\n\n".bytes())
+    all.push("GET / HTTP/1.1\nHost: a^\n\n".bytes())
+    all.push("GET / HTTP/1.1\nHost: a\nX: 1\n folded\n\n".bytes())
+    all.push("GET / HTTP/1.1\nHost: a\n\tX: tab-folded\n\n".bytes())
+    all.push("GET / HTTP/1.1\n Host: a\n\n".bytes())
+    all.push("GET / HTTP/1.1\nHost : a\n\n".bytes())
+    all.push("GET / HTTP/1.1\nHo st: a\n\n".bytes())
+    all.push("GET / HTTP/1.1\n: novalue\n\n".bytes())
+    all.push("GET / HTTP/1.1\nHost a\n\n".bytes())
+    all.push("GET / HTTP/1.1\nHost: a\nX: a`b\n\n".bytes())
+    all.push("GET / HTTP/1.1\nHost: a\nX: a@\n\n".bytes())
+    all.push("GET / HTTP/1.1\n\n".bytes())
+    all.push("GET / HTTP/1.1\nHost: a\nHost: b\n\n".bytes())
+    all.push("GET / HTTP/1.0\nHost: a\nHost: b\n\n".bytes())
+    all.push("GET  / HTTP/1.1\nHost: a\n\n".bytes())
+    all.push("GET / HTTP/1.1 \nHost: a\n\n".bytes())
+    all.push("GET /a b HTTP/1.1\nHost: a\n\n".bytes())
+    all.push("GET /#frag HTTP/1.1\nHost: a\n\n".bytes())
+    all.push("GET /$ HTTP/1.1\nHost: a\n\n".bytes())
+    all.push("G(T / HTTP/1.1\nHost: a\n\n".bytes())
+    all.push("GET / HTTP/1.2\nHost: a\n\n".bytes())
+    all.push("GET / HTTP/2.0\nHost: a\n\n".bytes())
+    all.push("GET / http/1.1\nHost: a\n\n".bytes())
+    all.push("GET / HTTP/1.10\nHost: a\n\n".bytes())
+    all.push("GET /\n\n".bytes())
+    all.push("GET\n\n".bytes())
+    all.push("\n\n\n\n\n\nGET / HTTP/1.1\nHost: a\n\n".bytes())
+    all.push("POST / HTTP/1.1\nHost: a\nContent-Length: 3\nContent-Length: 3\n\nabc".bytes())
+    all.push("POST / HTTP/1.1\nHost: a\nContent-Length: 3, 3\n\nabc".bytes())
+    all.push("POST / HTTP/1.1\nHost: a\nContent-Length: +3\n\nabc".bytes())
+    all.push("POST / HTTP/1.1\nHost: a\nContent-Length: -1\n\n".bytes())
+    all.push("POST / HTTP/1.1\nHost: a\nContent-Length: 0x3\n\nabc".bytes())
+    all.push("POST / HTTP/1.1\nHost: a\nContent-Length: 99999999999999999999999\n\n".bytes())
+    all.push("POST / HTTP/1.1\nHost: a\nContent-Length:\n\n".bytes())
+    all.push("POST / HTTP/1.1\nHost: a\nContent-Length: 3\nTransfer-Encoding: chunked\n\n0\n\n".bytes())
+    all.push("POST / HTTP/1.1\nHost: a\nTransfer-Encoding: chunked\nContent-Length: 3\n\n0\n\n".bytes())
+    all.push("POST / HTTP/1.1\nHost: a\nTransfer-Encoding: chunked\nTransfer-Encoding: chunked\n\n0\n\n".bytes())
+    all.push("POST / HTTP/1.1\nHost: a\nTransfer-Encoding: gzip\n\nabc".bytes())
+    all.push("POST / HTTP/1.1\nHost: a\nTransfer-Encoding: chunked, gzip\n\n0\n\n".bytes())
+    all.push("POST / HTTP/1.1\nHost: a\nTransfer-Encoding: br, chunked\n\n0\n\n".bytes())
+    all.push("POST / HTTP/1.1\nHost: a\nTransfer-Encoding: gzip, gzip, chunked\n\n0\n\n".bytes())
+    all.push("POST / HTTP/1.1\nHost: a\nTransfer-Encoding: gzip, deflate\n\n0\n\n".bytes())
+    all.push("POST / HTTP/1.1\nHost: a\nTransfer-Encoding: xchunked\n\n0\n\n".bytes())
+    all.push("POST / HTTP/1.1\nHost: a\nTransfer-Encoding:\n\n0\n\n".bytes())
+    all.push("POST / HTTP/1.0\nTransfer-Encoding: chunked\n\n0\n\n".bytes())
+    all.push("POST / HTTP/1.1\nHost: a\nTransfer-Encoding: chunked\n\nzz\n\n".bytes())
+    all.push("POST / HTTP/1.1\nHost: a\nTransfer-Encoding: chunked\n\n-1\n\n".bytes())
+    all.push("POST / HTTP/1.1\nHost: a\nTransfer-Encoding: chunked\n\n 5\nhello\n0\n\n".bytes())
+    all.push("POST / HTTP/1.1\nHost: a\nTransfer-Encoding: chunked\n\n5 x\nhello\n0\n\n".bytes())
+    all.push("POST / HTTP/1.1\nHost: a\nTransfer-Encoding: chunked\n\n5~hello\n0\n\n".bytes())
+    all.push("POST / HTTP/1.1\nHost: a\nTransfer-Encoding: chunked\n\n5\nhelloX\n0\n\n".bytes())
+    all.push("POST / HTTP/1.1\nHost: a\nTransfer-Encoding: chunked\n\n5\nhello~0\n\n".bytes())
+    all.push("POST / HTTP/1.1\nHost: a\nTransfer-Encoding: chunked\n\n1000000000000000\n".bytes())
+    all.push("POST / HTTP/1.1\nHost: a\nTransfer-Encoding: chunked\n\n5;e=`\nhello\n0\n\n".bytes())
+    all.push("POST / HTTP/1.1\nHost: a\nTransfer-Encoding: chunked\n\n0\nbad trailer\n\n".bytes())
+    all.push("POST / HTTP/1.1\nHost: a\nTransfer-Encoding: chunked\n\n0\n folded: trailer\n\n".bytes())
     all
 }

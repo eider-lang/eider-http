@@ -1,7 +1,6 @@
 // http/pool and http/h2: a client that goes out of scope without `close` ends its connections (#23). Dropping the last
 // handle of a task joins it, and an HTTP/2 connection's tasks used to run on until the peer or the idle limit ended them.
 
-import core.sys
 import std.fs
 import std.io
 import std.net
@@ -20,7 +19,7 @@ fn url(port: i32) -> List[u8] {
 }
 
 fn trust() -> secure.ClientTls uses fs {
-    secure.client_roots_pem(fs.read(sys.lit("tests/pki/root.pem")).unwrap()).unwrap()
+    secure.client_roots_pem(fs.read("tests/pki/root.pem".bytes()).unwrap()).unwrap()
 }
 
 /// Two GETs, then the client goes without `close`.
@@ -60,7 +59,7 @@ fn body_only(port: i32) -> pool.Incoming uses io, net, clock, threads, fs {
 }
 
 /// The descriptors this process has open.
-fn open_fds() -> usize uses fs { fs.list(sys.lit("/proc/self/fd")).unwrap().len() }
+fn open_fds() -> usize uses fs { fs.list("/proc/self/fd".bytes()).unwrap().len() }
 
 fn timed(what: str, f: fn()) uses io, clock {
     let t0 = time.mono_ms()

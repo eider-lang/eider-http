@@ -44,7 +44,6 @@
 //! Not here: proxies, HTTP/2 prior knowledge (h2c), a limit on connections per host (only on idle
 //! ones), retries beyond the one above, `Retry-After`, a resolver cache.
 
-import core.sys
 import std.bytes
 import std.fd
 import std.chan
@@ -246,23 +245,23 @@ fn once_source(body: http.Body, size: Option[u64]) -> Source {
     })
 }
 
-/// A call with no headers and no body. `url` is bytes (`"http://...".bytes()`, or `sys.lit("...")`).
+/// A call with no headers and no body. `url` is bytes (`"http://...".bytes()`).
 fn call(method: str, url: List[u8]) -> Call {
-    Call(sys.lit(method), url, List.new(), List.new(), None, None, None, None)
+    Call(method.bytes(), url, List.new(), List.new(), None, None, None, None)
 }
 
 impl Call {
     /// Adds a header (one of the same name that the client has as a default is replaced for this call).
     fn with_header(self, name: str, value: List[u8]) -> Call {
         let mut hs = self.headers.copy()
-        hs.push(http.Header(sys.lit(name), value))
+        hs.push(http.Header(name.bytes(), value))
         Call(self.method, self.url, hs, self.body, self.timeout, self.max_redirects, self.source, self.stop)
     }
 
     /// Sets the body and its `Content-Type`.
     fn with_body(self, content_type: str, body: List[u8]) -> Call {
         let mut hs = self.headers.copy()
-        hs.push(http.Header(sys.lit("Content-Type"), sys.lit(content_type)))
+        hs.push(http.Header("Content-Type".bytes(), content_type.bytes()))
         Call(self.method, self.url, hs, body, self.timeout, self.max_redirects, None, self.stop)
     }
 
@@ -270,7 +269,7 @@ impl Call {
     /// piece of the body, for connecting and for the response, not for the call as a whole.
     fn with_source(self, content_type: str, source: Source) -> Call {
         let mut hs = self.headers.copy()
-        hs.push(http.Header(sys.lit("Content-Type"), sys.lit(content_type)))
+        hs.push(http.Header("Content-Type".bytes(), content_type.bytes()))
         Call(self.method, self.url, hs, List.new(), self.timeout, self.max_redirects, Some(source), self.stop)
     }
 
@@ -317,7 +316,7 @@ impl Client {
     /// `Authorization`, `Proxy-Authorization`, `Cookie` or `Host`.
     fn with_header(self, name: str, value: List[u8]) -> Client {
         let mut o = self.opt.copy()
-        o.headers.push(http.Header(sys.lit(name), value))
+        o.headers.push(http.Header(name.bytes(), value))
         Client(o, self.tls, self.jar, self.pool)
     }
 
@@ -535,7 +534,7 @@ impl Client {
                     dl = time.after(timeout)
                     req.headers = without(req.headers, "content-length")
                     match src.size {
-                        Some(n) => { req.headers.push(http.Header(sys.lit("Content-Length"), bytes.from_u64(n))) }
+                        Some(n) => { req.headers.push(http.Header("Content-Length".bytes(), bytes.from_u64(n))) }
                         None => {}
                     }
                 }
@@ -577,10 +576,10 @@ impl Client {
             // the method and the body of the next hop
             let m = method.copy()
             let st = resp.status
-            let is_head = bytes.eq(m, sys.lit("HEAD"))
-            let to_get = (st == 303 && !is_head) || ((st == 301 || st == 302) && bytes.eq(m, sys.lit("POST")))
+            let is_head = bytes.eq(m, "HEAD".bytes())
+            let to_get = (st == 303 && !is_head) || ((st == 301 || st == 302) && bytes.eq(m, "POST".bytes()))
             if to_get {
-                method = sys.lit("GET")
+                method = "GET".bytes()
                 body = List.new()
                 with_body = false
                 headers = strip_content(headers)
@@ -663,7 +662,7 @@ impl Client {
             }
             None => {
                 if scheme_of(url).is_none() { return Err(String.from("a relative URL needs a base URL (Client.with_base)")) }
-                resolve(Target(false, List.new(), 80, sys.lit("/")), url)
+                resolve(Target(false, List.new(), 80, "/".bytes()), url)
             }
         }
     }
@@ -1283,7 +1282,7 @@ private fn send_h2(c: h2.Client, req: http.Request, decode: Option[compression.L
         Err(e) => { return Err(h2.Error(h2.ERR_INVALID, 0, e)) }
     }
     if decode.is_some() && q.header("accept-encoding").is_none() {
-        q.set_header("Accept-Encoding", sys.lit("gzip, deflate, zstd"))
+        q.set_header("Accept-Encoding", "gzip, deflate, zstd".bytes())
     }
     let mut hs: List[http.Header] = List.new()
     hs.push(http.Header(":method".bytes(), q.method.copy()))
@@ -1400,7 +1399,7 @@ private type Target = { secure: bool, host: List[u8], port: i32, path: List[u8] 
 impl Target {
     /// `scheme://host[:port]` (the port when it is not the scheme's own): the pool's key.
     fn origin(self) -> List[u8] {
-        let mut o = if self.secure { sys.lit("https://") } else { sys.lit("http://") }
+        let mut o = if self.secure { "https://".bytes() } else { "http://".bytes() }
         bytes.append(inout o, client.host_header_for(self.host.copy(), self.port, if self.secure { 443 } else { 80 }))
         o
     }
@@ -1454,17 +1453,17 @@ private fn remove_dots(path: List[u8]) -> List[u8] {
     let mut i: usize = 0
     for s in segs {
         i += 1
-        if bytes.eq(s, sys.lit(".")) {
+        if bytes.eq(s, ".".bytes()) {
             if i == segs.len() { out.push(List.new()) }
-        } else if bytes.eq(s, sys.lit("..")) {
+        } else if bytes.eq(s, "..".bytes()) {
             if out.len() > 1 { out.remove(out.len() - 1) }
             if i == segs.len() { out.push(List.new()) }
         } else {
             out.push(s)
         }
     }
-    let joined = bytes.join(out, sys.lit("/"))
-    if joined.len() == 0 || joined[0] != 47 { bytes.concat(sys.lit("/"), joined) } else { joined }
+    let joined = bytes.join(out, "/".bytes())
+    if joined.len() == 0 || joined[0] != 47 { bytes.concat("/".bytes(), joined) } else { joined }
 }
 
 /// `r` (a URL reference: what `Location` or a call says) resolved against `base` (RFC 3986 section 5.2).
@@ -1480,8 +1479,8 @@ private fn resolve(base: Target, r0: List[u8]) -> Result[Target, String] {
         }
         None => {}
     }
-    if bytes.starts_with(r, sys.lit("//")) {
-        let mut u = if base.secure { sys.lit("https:") } else { sys.lit("http:") }
+    if bytes.starts_with(r, "//".bytes()) {
+        let mut u = if base.secure { "https:".bytes() } else { "http:".bytes() }
         bytes.append(inout u, r)
         return absolute(u)
     }
@@ -1511,7 +1510,7 @@ private fn resolve(base: Target, r0: List[u8]) -> Result[Target, String] {
         } else {
             let dir = match bytes.rfind_byte(bpath, 47) {
                 Some(i) => bytes.slice(bpath, 0, i + 1)
-                None => sys.lit("/")
+                None => "/".bytes()
             }
             path = remove_dots(bytes.concat(dir, rp))
         }
@@ -1552,7 +1551,7 @@ private fn strip_content(hs: List[http.Header]) -> List[http.Header] {
     let mut out: List[http.Header] = List.new()
     for h in hs {
         let n = http.lower(h.name)
-        if !bytes.starts_with(n, sys.lit("content-")) && !http.eq_s(n, "transfer-encoding") { out.push(h) }
+        if !bytes.starts_with(n, "content-".bytes()) && !http.eq_s(n, "transfer-encoding") { out.push(h) }
     }
     out
 }
@@ -1563,14 +1562,14 @@ private fn with_cookie(hs: List[http.Header], cv: List[u8]) -> List[http.Header]
     let mut mine: List[u8] = List.new()
     for h in hs {
         if http.eq_ci_s(h.name, "cookie") {
-            if mine.len() > 0 { bytes.append(inout mine, sys.lit("; ")) }
+            if mine.len() > 0 { bytes.append(inout mine, "; ".bytes()) }
             bytes.append(inout mine, h.value)
         } else {
             out.push(h)
         }
     }
-    if mine.len() > 0 { bytes.append(inout mine, sys.lit("; ")) }
+    if mine.len() > 0 { bytes.append(inout mine, "; ".bytes()) }
     bytes.append(inout mine, cv)
-    out.push(http.Header(sys.lit("Cookie"), mine))
+    out.push(http.Header("Cookie".bytes(), mine))
     out
 }

@@ -20,7 +20,7 @@ import http.ratelimit
 import http.server
 import http.client
 
-fn lit(s: str) -> List[u8] { sys.lit(s) }
+fn lit(s: str) -> List[u8] { s.bytes() }
 
 fn cat(a: str, b: String) -> String {
     let mut t = String.from(a)

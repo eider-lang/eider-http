@@ -23,7 +23,7 @@ fn msg(a: str, b: String) -> String {
     l
 }
 
-fn lit(s: str) -> List[u8] { sys.lit(s) }
+fn lit(s: str) -> List[u8] { s.bytes() }
 
 fn hd(n: str, v: str) -> http.Header { http.Header(lit(n), lit(v)) }
 

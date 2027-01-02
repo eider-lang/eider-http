@@ -13,7 +13,6 @@
 //! the router's not-found handler (404 by default). A HEAD request uses the GET route when
 //! there is no HEAD route (the server leaves out the body).
 
-import core.sys
 import std.bytes
 import http
 
@@ -94,7 +93,7 @@ private fn match_route(segs: List[Seg], path: List[List[u8]]) -> Option[List[htt
                 rest.push(path[k])
                 k += 1
             }
-            ps.push(http.Header(s.text, bytes.join(rest, sys.lit("/"))))
+            ps.push(http.Header(s.text, bytes.join(rest, "/".bytes())))
             return Some(ps)
         }
         if i >= path.len() { return None }
@@ -122,7 +121,7 @@ private fn more_specific(a: List[Seg], b: List[Seg]) -> bool {
 impl Router {
     /// Adds a route: `method` ("GET", ...), `pat` (see the module comment), handler `h`.
     fn route(inout self, method: str, pat: str, h: http.Handler) {
-        self.routes.push(route_of(sys.lit(method), sys.lit(pat), h, http.Plan(0, false)))
+        self.routes.push(route_of(method.bytes(), pat.bytes(), h, http.Plan(0, false)))
     }
 
     /// `route` with the method and pattern as bytes (for routes built by other packages).
@@ -134,7 +133,7 @@ impl Router {
     /// before the body is read (`planner`), and whether the handler reads the body as a stream
     /// (`Request.stream`).
     fn route_with(inout self, method: str, pat: str, plan: http.Plan, h: http.Handler) {
-        self.routes.push(route_of(sys.lit(method), sys.lit(pat), h, plan))
+        self.routes.push(route_of(method.bytes(), pat.bytes(), h, plan))
     }
 
     /// `route_with` with the method and pattern as bytes.
@@ -156,7 +155,7 @@ impl Router {
             Some(p) => p
             None => { return http.Plan(0, false) }
         }
-        let head = bytes.eq(method, sys.lit("HEAD"))
+        let head = bytes.eq(method, "HEAD".bytes())
         let mut best: Option[usize] = None
         let mut best_get: Option[usize] = None
         for i in 0..self.routes.len() {
@@ -280,12 +279,12 @@ impl Router {
                 let mut has_get = false
                 let mut has_head = false
                 for m in allowed {
-                    if bytes.eq(m, sys.lit("GET")) { has_get = true }
-                    if bytes.eq(m, sys.lit("HEAD")) { has_head = true }
+                    if bytes.eq(m, "GET".bytes()) { has_get = true }
+                    if bytes.eq(m, "HEAD".bytes()) { has_head = true }
                 }
-                if has_get && !has_head { methods.push(sys.lit("HEAD")) }
+                if has_get && !has_head { methods.push("HEAD".bytes()) }
                 let mut resp = http.error_response(405)
-                resp.set_header("Allow", bytes.join(methods, sys.lit(", ")))
+                resp.set_header("Allow", bytes.join(methods, ", ".bytes()))
                 resp
             }
         }
